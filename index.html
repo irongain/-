@@ -7,9 +7,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="현장 보드판">
-<link rel="manifest" href="./manifest.webmanifest?v=2">
+<link rel="manifest" href="./manifest.webmanifest?v=3">
 <link rel="apple-touch-icon" href="./icon-192.png">
-<link rel="stylesheet" href="./style.css?v=2">
+<link rel="stylesheet" href="./style.css?v=3">
 <title>현장 보드판</title>
 </head>
 <body>
@@ -27,6 +27,7 @@
  <p id="frameInfo" class="frame-info" aria-live="off"></p>
  </div><div class="camera-controls">
  <div class="orientation-controls"><span class="orientation-label">촬영 방향</span><div class="orientation-buttons" role="group" aria-label="촬영 방향"><button type="button" class="position active" data-orientation="auto" aria-pressed="true">자동</button><button type="button" class="position" data-orientation="landscape" aria-pressed="false">가로</button><button type="button" class="position" data-orientation="portrait" aria-pressed="false">세로</button></div><button type="button" class="secondary rotate-button small" id="rotateCamera" hidden>카메라 영상 90° 회전</button></div>
+ <button type="button" class="secondary template-shortcut" id="openTemplatesCamera"><span>보드판 서식 저장 / 불러오기</span><span class="template-count" id="templateCountCamera">0</span></button>
  <div class="point-strip"><div><span>측점번호</span><strong id="pointDisplay">—</strong></div><button id="pointNext" class="small secondary">측점 +1</button></div>
  <div class="capture-options">
    <button class="primary" id="startCamera">카메라 실행</button>
@@ -46,6 +47,7 @@
 <section class="panel form-panel" id="formPanel">
  <div class="panel-head"><div><h2>보드판 정보</h2><p>입력한 정보는 사진에 즉시 반영됩니다.</p></div><span class="local-tag" id="formStatus">자동 저장</span></div>
  <div id="editBanner" class="edit-banner" hidden><span id="editBannerText"></span><button class="text-button" id="exitEdit">수정 종료</button></div>
+ <button type="button" class="secondary template-shortcut form-template-shortcut" id="openTemplatesForm"><span>보드판 서식 저장 / 불러오기</span><span class="template-count" id="templateCountForm">0</span></button>
  <div class="form-group"><h3>현장 정보</h3>
   <label for="f1">공사명</label><div class="input-row"><input id="f1" placeholder="공사명을 입력하세요" autocomplete="off"><select id="sel-f1" aria-label="이전 공사명"><option value="">이전 기록</option></select></div>
   <label for="f2">공사구간</label><div class="input-row"><input id="f2" placeholder="공사구간을 입력하세요" autocomplete="off"><select id="sel-f2" aria-label="이전 공사구간"><option value="">이전 기록</option></select></div>
@@ -70,7 +72,32 @@
 </main>
 <nav class="bottom-nav" aria-label="앱 메뉴"><button data-tab="camera" class="selected" aria-current="page"><span>◉</span>촬영</button><button data-tab="form"><span>▤</span>보드 설정</button><button data-tab="records"><span>▧</span>사진함</button></nav>
 <div id="toast" class="toast" role="status" hidden></div>
+<dialog id="templateDialog" class="template-dialog">
+ <div class="template-dialog-heading"><h2>보드판 서식</h2><button type="button" class="secondary small" id="closeTemplates">닫기</button></div>
+ <p class="template-desc">현재 보드판의 입력 항목과 위치·크기를 이름별로 저장합니다. 사진은 포함되지 않습니다.</p>
+ <section class="template-section">
+  <h3>현재 보드판 저장</h3>
+  <label for="templateName">서식 이름</label>
+  <div class="input-row template-save-row"><input id="templateName" type="text" maxlength="100" placeholder="예: 서울 잠실 현장" autocomplete="off"><button type="button" class="primary" id="saveTemplate">새로 저장</button></div>
+ </section>
+ <section class="template-section">
+  <div class="template-section-head"><h3>저장된 서식</h3><span class="count" id="templateCountDialog">0개</span></div>
+  <label for="templateSelect">불러올 서식</label>
+  <select id="templateSelect" aria-label="저장된 보드판 서식"><option value="">서식 선택</option></select>
+  <div class="template-empty" id="templateEmpty">아직 저장한 서식이 없습니다.</div>
+  <div class="template-summary" id="templateSummary" hidden></div>
+  <div class="template-load-options">
+   <label><input type="checkbox" id="templateUseToday" checked> 일자를 오늘로 설정</label>
+   <label><input type="checkbox" id="templateClearPoint" checked> 측점번호 비우기</label>
+  </div>
+  <p class="template-note">옵션을 해제하면 저장 당시 값으로 불러옵니다.</p>
+  <button type="button" class="primary" id="applyTemplate" disabled>선택 서식 적용</button>
+  <div class="template-secondary-actions"><button type="button" class="secondary" id="updateTemplate" disabled>현재 내용으로 덮어쓰기</button><button type="button" class="secondary template-delete" id="deleteTemplate" disabled>삭제</button></div>
+ </section>
+ <details class="template-backup"><summary>서식 백업 및 복원</summary><p>기기를 바꾸거나 브라우저 데이터를 지우기 전에 서식을 파일로 백업하세요.</p><div class="template-secondary-actions"><button type="button" class="secondary" id="exportTemplates">JSON 백업</button><button type="button" class="secondary" id="importTemplates">백업 불러오기</button></div><input type="file" id="templateImportInput" accept=".json,application/json" hidden></details>
+ <p id="templateStatus" class="template-status" role="status" aria-live="polite"></p>
+</dialog>
 <dialog id="installDialog"><h2>iPhone 홈 화면에 추가</h2><ol><li>이 페이지를 Safari에서 여세요.</li><li>공유 버튼을 누르고 <b>홈 화면에 추가</b>를 선택하세요.</li><li>추가를 누른 후 홈 화면 아이콘으로 실행하세요.</li></ol><p>카메라 권한을 요청하면 허용해 주세요. 사진 저장은 공유 화면에서 사진 저장 또는 파일에 저장을 선택할 수 있습니다.</p><button id="closeInstall" class="primary">확인</button></dialog>
 <dialog id="imageDialog"><h2>완성 사진</h2><img id="exportImage" alt="보드판이 합성된 사진"><p>사진을 길게 눌러 저장하거나 아래 버튼으로 JPG 파일을 받으세요.</p><div class="capture-options"><a class="primary" id="exportDownload" download="board.jpg">JPG 받기</a><button class="secondary" id="closeImage">닫기</button></div></dialog>
-<script src="./app.js?v=2"></script>
+<script src="./app.js?v=3"></script>
 </body></html>

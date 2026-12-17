@@ -145,6 +145,118 @@ function saveFinal(){
  }catch{toast('JPG를 만들지 못했습니다. 다시 시도하세요.')}
 }
 function showTab(tab){document.querySelector('.app').dataset.tab=tab;for(const b of document.querySelectorAll('[data-tab]')){const selected=b.dataset.tab===tab;b.classList.toggle('selected',selected);if(selected)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')}if(tab==='records')renderRecords();if(tab!=='camera'&&useMobileTabs()&&(stream||opening))stopCamera();window.scrollTo({top:0,behavior:'instant'})}
+// Named templates are board data only. They do not contain photos and use their own
+// localStorage key so existing photo and field-history storage remains unchanged.
+const TEMPLATE_KEY='fieldBoardTemplatesV1',TEMPLATE_FORMAT='field-board-templates';
+let boardTemplates=[];
+const templateNameKey=name=>String(name).trim().toLocaleLowerCase('ko-KR');
+function templateId(){return globalThis.crypto?.randomUUID?.()||('template-'+Date.now()+'-'+Math.random().toString(36).slice(2))}
+function normalizeTemplate(raw){
+ if(!raw||typeof raw!=='object'||typeof raw.name!=='string'||!raw.name.trim()||raw.name.trim().length>100||!raw.fields||typeof raw.fields!=='object')return null;
+ const cleanFields={};for(const key of fields){const v=raw.fields[key];if(typeof v!=='string')return null;cleanFields[key]=v}
+ const position=['TL','TR','BL','BR','CUSTOM'].includes(raw.position)?raw.position:'TL';
+ const clamp=(n,min,max,fallback)=>Number.isFinite(Number(n))?Math.max(min,Math.min(max,Number(n))):fallback;
+ return {id:typeof raw.id==='string'&&raw.id?raw.id:templateId(),name:raw.name.trim(),fields:cleanFields,position,rel:{x:clamp(raw.rel?.x,0,1,.025),y:clamp(raw.rel?.y,0,1,.025)},scale:clamp(raw.scale,15,85,44),createdAt:Number.isFinite(raw.createdAt)?raw.createdAt:Date.now(),updatedAt:Number.isFinite(raw.updatedAt)?raw.updatedAt:Date.now()};
+}
+function templateForLoad(template,useToday,clearPoint,dateValue){
+ const values={...template.fields};
+ if(useToday)values.f3=dateValue;
+ if(clearPoint)values.f5='';
+ return {fields:values,position:template.position,rel:{...template.rel},scale:template.scale};
+}
+function uniqueTemplateName(name,existing){
+ const keys=new Set(existing.map(t=>templateNameKey(t.name)));if(!keys.has(templateNameKey(name)))return name;
+ let i=2;while(true){const suffix=' ('+i+')',candidate=name.slice(0,100-suffix.length)+suffix;if(!keys.has(templateNameKey(candidate)))return candidate;i++}
+}
+function templateMessage(message,error=false){$('templateStatus').textContent=message;$('templateStatus').classList.toggle('error',error)}
+function loadTemplateStorage(){
+ const raw=readLocal(TEMPLATE_KEY,[]),seenIds=new Set();
+ boardTemplates=Array.isArray(raw)?raw.map(normalizeTemplate).filter(t=>{if(!t||seenIds.has(t.id))return false;seenIds.add(t.id);return true}):[];
+}
+function captureTemplate(name,existing){
+ const t=Date.now();
+ return {id:existing?.id||templateId(),name,...currentState(),createdAt:existing?.createdAt||t,updatedAt:t};
+}
+function selectedTemplate(){return boardTemplates.find(t=>t.id===$('templateSelect').value)}
+function selectedTemplateDetails(){
+ const t=selectedTemplate(),present=!!t;
+ $('templateEmpty').hidden=present||boardTemplates.length>0;
+ $('templateSummary').hidden=!present;
+ $('templateSummary').replaceChildren();
+ for(const id of ['applyTemplate','updateTemplate','deleteTemplate'])$(id).disabled=!present;
+ $('exportTemplates').disabled=!boardTemplates.length;
+ if(!t)return;
+ const f=t.fields,posLabel={TL:'좌상단',TR:'우상단',BL:'좌하단',BR:'우하단',CUSTOM:'수동 지정'};
+ const data=[['공사명',f.f1],['공사구간',f.f2],['일자',f.f3],['측점번호',f.f5],['시설물명',f.f4],['관종',f.f6],['관경',f.f7],['이격거리',f.f8],['심도',f.f9],['보드판',posLabel[t.position]+' · '+t.scale+'%']];
+ for(const [label,value] of data){const cell=document.createElement('div'),key=document.createElement('span'),v=document.createElement('strong');key.textContent=label;v.textContent=value||'미입력';cell.append(key,v);$('templateSummary').append(cell)}
+}
+function renderTemplates(preferredId){
+ const select=$('templateSelect'),current=preferredId===undefined?select.value:preferredId;
+ const ordered=[...boardTemplates].sort((a,b)=>b.updatedAt-a.updatedAt||a.name.localeCompare(b.name,'ko'));
+ select.replaceChildren(new Option(ordered.length?'서식 선택':'저장된 서식 없음',''));
+ for(const t of ordered)select.add(new Option(t.name,t.id));
+ const selected=ordered.find(t=>t.id===current)||ordered[0];select.value=selected?.id||'';select.disabled=!ordered.length;
+ $('templateCountCamera').textContent=String(ordered.length);$('templateCountForm').textContent=String(ordered.length);$('templateCountDialog').textContent=ordered.length+'개';
+ selectedTemplateDetails();
+}
+function persistTemplates(next,preferredId){
+ if(!putLocal(TEMPLATE_KEY,next)){templateMessage('서식을 저장하지 못했습니다. 기기의 저장공간이나 Safari 설정을 확인하세요.',true);return false}
+ boardTemplates=next;renderTemplates(preferredId);return true;
+}
+function openTemplates(){
+ $('templateName').value=($('f2').value.trim()||$('f1').value.trim()).slice(0,100);
+ $('templateUseToday').checked=true;$('templateClearPoint').checked=true;
+ templateMessage('');renderTemplates();
+ $('templateDialog').showModal();
+}
+function saveTemplate(){
+ const name=$('templateName').value.trim();
+ if(!name){templateMessage('서식 이름을 입력하세요.',true);$('templateName').focus();return}
+ if(boardTemplates.some(t=>templateNameKey(t.name)===templateNameKey(name))){templateMessage('이미 같은 이름의 서식이 있습니다. 다른 이름을 입력하거나 선택한 서식을 덮어쓰세요.',true);return}
+ const t=captureTemplate(name);if(persistTemplates([...boardTemplates,t],t.id))templateMessage('「'+name+'」 서식을 저장했습니다.');
+}
+function applyTemplate(){
+ const t=selectedTemplate();if(!t)return;
+ if(photoId&&!confirm('현재 편집 중인 사진의 보드판 정보도 이 서식으로 변경됩니다. 적용할까요?'))return;
+ const plan=templateForLoad(t,$('templateUseToday').checked,$('templateClearPoint').checked,today());
+ for(const key of fields)$(key).value=plan.fields[key];
+ position=plan.position;rel={...plan.rel};$('boardScale').value=plan.scale;
+ historyFields.forEach(remember);changed();if(stream)draw();
+ $('templateDialog').close();
+ toast('「'+t.name+'」 서식을 적용했습니다.'+(plan.fields.f5?'':' 측점번호를 입력하세요.'));
+}
+function updateTemplate(){
+ const t=selectedTemplate();if(!t||!confirm('「'+t.name+'」 서식을 현재 보드판 내용으로 덮어쓸까요?'))return;
+ const next=captureTemplate(t.name,t);
+ if(persistTemplates(boardTemplates.map(x=>x.id===t.id?next:x),t.id))templateMessage('「'+t.name+'」 서식을 수정했습니다.');
+}
+function deleteTemplate(){
+ const t=selectedTemplate();if(!t||!confirm('「'+t.name+'」 서식을 삭제할까요? 기존 촬영 사진은 삭제되지 않습니다.'))return;
+ if(persistTemplates(boardTemplates.filter(x=>x.id!==t.id),''))templateMessage('「'+t.name+'」 서식을 삭제했습니다.');
+}
+function downloadTemplateBackup(blob,name){
+ const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+ templateMessage('백업 파일 다운로드를 요청했습니다. 저장 위치를 확인하세요.');
+}
+function exportTemplates(){
+ if(!boardTemplates.length){templateMessage('백업할 서식이 없습니다.',true);return}
+ const raw=JSON.stringify({format:TEMPLATE_FORMAT,version:1,templates:boardTemplates},null,2),name='보드판_서식_'+today().replaceAll('.','-')+'.json';
+ const blob=new Blob([raw],{type:'application/json'});
+ try{const file=new File([blob],name,{type:'application/json'});if(navigator.share&&navigator.canShare?.({files:[file]})){navigator.share({files:[file],title:name}).catch(e=>{if(e.name!=='AbortError')downloadTemplateBackup(blob,name)});return}}catch{}
+ downloadTemplateBackup(blob,name);
+}
+async function importTemplates(input){
+ const file=input.files?.[0];input.value='';if(!file)return;
+ if(file.size>5*1024*1024){templateMessage('5MB 이하의 서식 백업 파일만 불러올 수 있습니다.',true);return}
+ try{
+  const raw=JSON.parse(await file.text());if(raw?.format!==TEMPLATE_FORMAT||raw.version!==1||!Array.isArray(raw.templates))throw Error('invalid backup');
+  const incoming=raw.templates.map(normalizeTemplate);if(incoming.some(t=>!t))throw Error('invalid template');
+  if(!incoming.length){templateMessage('백업 파일에 저장된 서식이 없습니다.',true);return}
+  const next=[...boardTemplates];let preferred='';
+  for(const t of incoming){const imported={...t,id:templateId(),name:uniqueTemplateName(t.name,next),updatedAt:Date.now()};next.push(imported);preferred=imported.id}
+  if(persistTemplates(next,preferred))templateMessage(incoming.length+'개 서식을 불러왔습니다. 같은 이름은 번호를 붙여 보존했습니다.');
+ }catch{templateMessage('올바른 보드판 서식 JSON 백업 파일을 선택하세요.',true)}
+}
 function makeShare(){const data={code:$('roomCode').value.trim(),f1:$('f1').value.trim(),f2:$('f2').value.trim()};const bytes=new TextEncoder().encode(JSON.stringify(data));return 'BOARD_SHARE:'+btoa(Array.from(bytes,b=>String.fromCharCode(b)).join(''))}
 async function copyCode(){const text=makeShare();$('shareText').value=text;try{await navigator.clipboard.writeText(text);toast('공유 코드가 복사되었습니다.')}catch{$('shareText').focus();$('shareText').select();toast('공유 코드를 길게 눌러 복사하세요.')}}
 async function pasteCode(){let text=$('shareText').value.trim();if(!text){try{text=await navigator.clipboard.readText()}catch{}}if(!text){$('shareText').focus();toast('공유 코드를 입력란에 붙여넣으세요.');return}try{const prefix='BOARD_SHARE:';if(!text.startsWith(prefix))throw Error();const json=new TextDecoder().decode(Uint8Array.from(atob(text.slice(prefix.length)),c=>c.charCodeAt(0)));const data=JSON.parse(json);for(const key of ['f1','f2'])if(typeof data[key]==='string'){$(key).value=data[key];remember(key)}if(typeof data.code==='string')$('roomCode').value=data.code;changed();toast('현장 정보가 적용되었습니다.')}catch{toast('공유 코드의 형식이 올바르지 않습니다.')}}
@@ -166,6 +278,14 @@ $('startCamera').onclick=startCamera;$('stopCamera').onclick=()=>stopCamera();$(
 $('albumBtn').onclick=()=>$('albumInput').click();$('nativeBtn').onclick=()=>$('nativeCamera').click();$('albumInput').onchange=e=>importFile(e.target);$('nativeCamera').onchange=e=>importFile(e.target);
 $('saveBtn').onclick=saveFinal;$('newPhotoBtn').onclick=newPhoto;$('exitEdit').onclick=newPhoto;$('copyCode').onclick=copyCode;$('pasteCode').onclick=pasteCode;$('photoSearch').oninput=renderRecords;$('clearSearch').onclick=()=>{$('photoSearch').value='';renderRecords()};
 for(const btn of document.querySelectorAll('.bottom-nav button'))btn.onclick=()=>showTab(btn.dataset.tab);
+$('openTemplatesCamera').onclick=$('openTemplatesForm').onclick=openTemplates;
+$('closeTemplates').onclick=()=>$('templateDialog').close();
+$('templateName').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();saveTemplate()}});
+$('saveTemplate').onclick=saveTemplate;$('templateSelect').onchange=selectedTemplateDetails;
+$('applyTemplate').onclick=applyTemplate;$('updateTemplate').onclick=updateTemplate;$('deleteTemplate').onclick=deleteTemplate;
+$('exportTemplates').onclick=exportTemplates;$('importTemplates').onclick=()=>$('templateImportInput').click();
+$('templateImportInput').onchange=e=>importTemplates(e.target);
+loadTemplateStorage();renderTemplates();
 $('installBtn').onclick=()=>$('installDialog').showModal();$('closeInstall').onclick=()=>$('installDialog').close();$('closeImage').onclick=()=>$('imageDialog').close();$('imageDialog').addEventListener('close',()=>{if(exportURL){URL.revokeObjectURL(exportURL);exportURL=''}});
 window.addEventListener('pagehide',()=>{commitPhoto();stopCamera({redraw:false})});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){commitPhoto();if(stream||opening)stopCamera()}});
