@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION=7;
+const APP_VERSION=8;
 // Internal integer release ID stays compatible with v5. The display advances by .01 on every release.
 function releaseLabel(release){return 'v'+(1+Math.floor(release/100))+'.'+String(release%100).padStart(2,'0')}
 const $=id=>document.getElementById(id);
@@ -8,7 +8,8 @@ const presets={f4:['제수변','소화전','공기변','이토변','관로'],f6:
 const canvas=$('boardCanvas'),ctx=canvas.getContext('2d'),video=$('cameraVideo');
 const formBoardCanvas=$('formBoardCanvas'),formBoardCtx=formBoardCanvas.getContext('2d');
 let previewSignature='';
-let loadedImg=null,originalData='',photoId=null,photoCreated=0,stream=null,facing='environment',opening=false,cameraEpoch=0,frame=0,position='TL',rel={x:.025,y:.025},box={x:0,y:0,w:0,h:0},drag=null,toastTimer,saveTimer,recordsEpoch=0,loadingEpoch=0,dbPromise,exportURL='';
+const DEFAULT_BOARD_POSITION='BL';
+let loadedImg=null,originalData='',photoId=null,photoCreated=0,stream=null,facing='environment',opening=false,cameraEpoch=0,frame=0,position=DEFAULT_BOARD_POSITION,rel={x:.025,y:.975},box={x:0,y:0,w:0,h:0},drag=null,toastTimer,saveTimer,recordsEpoch=0,loadingEpoch=0,dbPromise,exportURL='';
 let histories={},cameraDirection='auto',cameraRotation=0,lastFrameLabel='';
 const BOARD_LABELS={f1:'공사명',f2:'공사구간',f3:'일 자',f4:'시설물명',f5:'측점번호',f6:'관종',f7:'관경',f8:'이격거리',f9:'심도'};
 const OPTIONAL_FIELDS=['f2','f4','f6','f7','f8','f9'];
@@ -36,6 +37,7 @@ function putLocal(key,value){try{localStorage.setItem(key,JSON.stringify(value))
 function toast(message){$('toast').textContent=message;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,3600)}
 function today(){const t=new Date();return [t.getFullYear(),String(t.getMonth()+1).padStart(2,'0'),String(t.getDate()).padStart(2,'0')].join('.')}
 const formValues=()=>Object.fromEntries(fields.map(id=>[id,$(id).value]));
+function resetBoardPosition(){position=DEFAULT_BOARD_POSITION;rel={x:.025,y:.975};drag=null}
 function currentState(){return {fields:formValues(),format:normalizeBoardFormat(boardFormat),position,rel:{...rel},scale:Number($('boardScale').value)}}
 function updateButtons(){for(const b of document.querySelectorAll('[data-pos]'))b.classList.toggle('active',b.dataset.pos===position);$('scaleLabel').textContent=$('boardScale').value+'%';$('pointDisplay').textContent=$('f5').value||'미입력'}
 // Screen orientation controls the JPEG geometry, not just the appearance of the preview.
@@ -118,15 +120,16 @@ async function startCamera(){
   if(request!==cameraEpoch){next.getTracks().forEach(t=>t.stop());return}
   await commitPhoto();if(request!==cameraEpoch){next.getTracks().forEach(t=>t.stop());return}
   stream=next;video.hidden=false;video.srcObject=next;await video.play();if(request!==cameraEpoch)return;
+  if(loadedImg)resetBoardPosition();
   loadedImg=null;originalData='';photoId=null;thumb='';loadingEpoch++;updateMode();renderRecords();animate();
  }catch(e){if(request!==cameraEpoch)return;stopCamera();toast('카메라를 열 수 없습니다. Safari 설정의 카메라 권한을 확인하거나 기본 카메라를 이용하세요.')}
  finally{if(request===cameraEpoch){opening=false;$('startCamera').disabled=false}}
 }
 function animate(){if(!stream)return;if(video.readyState>=2&&video.videoWidth&&video.videoHeight)draw();frame=requestAnimationFrame(animate)}
-async function importFile(input){const file=input.files?.[0];input.value='';if(!file)return;const epoch=++loadingEpoch;await commitPhoto();if(epoch!==loadingEpoch)return;stopCamera();try{const url=URL.createObjectURL(file);let img;try{img=await decode(url)}finally{URL.revokeObjectURL(url)}if(epoch!==loadingEpoch)return;await acceptPhoto(snapshot(img),epoch)}catch{toast('사진을 불러오지 못했습니다. JPG 또는 PNG를 선택하거나 기본 카메라로 다시 촬영하세요.')}}
+async function importFile(input){const file=input.files?.[0];input.value='';if(!file)return;const epoch=++loadingEpoch;await commitPhoto();if(epoch!==loadingEpoch)return;stopCamera();try{const url=URL.createObjectURL(file);let img;try{img=await decode(url)}finally{URL.revokeObjectURL(url)}if(epoch!==loadingEpoch)return;const data=snapshot(img);if(loadedImg)resetBoardPosition();await acceptPhoto(data,epoch)}catch{toast('사진을 불러오지 못했습니다. JPG 또는 PNG를 선택하거나 기본 카메라로 다시 촬영하세요.')}}
 async function acceptPhoto(data,epoch=++loadingEpoch){const image=await decode(data);if(epoch!==loadingEpoch)return;loadedImg=image;originalData=data;thumb=snapshot(image,340,.7);photoCreated=Date.now();photoId=globalThis.crypto?.randomUUID?.()||('photo-'+photoCreated+'-'+Math.random().toString(36).slice(2));historyFields.forEach(remember);updateMode();draw();await commitPhoto()}
 async function capture(){if(!stream||video.readyState<2){toast('카메라가 준비될 때까지 기다려 주세요.');return}try{const data=cameraSnapshot();stopCamera({redraw:false});await acceptPhoto(data);toast('촬영했습니다. 사진 저장 / 공유를 눌러 보관하세요.')}catch{toast('촬영에 실패했습니다. 다시 시도하세요.')}}
-function newPhoto(){commitPhoto();loadingEpoch++;stopCamera({redraw:false});loadedImg=null;originalData='';thumb='';photoId=null;updateMode();draw();renderRecords()}
+function newPhoto(){commitPhoto();loadingEpoch++;stopCamera({redraw:false});resetBoardPosition();loadedImg=null;originalData='';thumb='';photoId=null;updateMode();draw();renderRecords()}
 async function restoreRecord(id,tab='camera'){let epoch=++loadingEpoch;await commitPhoto();if(epoch!==loadingEpoch)return;stopCamera({redraw:false});try{const rec=(await allRecords()).find(r=>r.id===id);if(!rec||epoch!==loadingEpoch)return;const img=await decode(rec.originalData);if(epoch!==loadingEpoch)return;for(const key of fields)if(rec.fields[key]!==undefined)$(key).value=rec.fields[key];boardFormat=normalizeBoardFormat(rec.format);position=rec.position||'TL';rel=rec.rel||{x:.025,y:.025};$('boardScale').value=rec.scale||44;photoId=rec.id;photoCreated=rec.createdAt;originalData=rec.originalData;thumb=rec.thumb;loadedImg=img;persistConfig();updateMode();draw();renderRecords();showTab(tab)}catch{toast('사진 기록을 불러오지 못했습니다.')}}
 async function renderRecords(){
  const epoch=++recordsEpoch;let records;try{records=await allRecords()}catch{$('storage-note')?.remove();if(epoch===recordsEpoch)$('emptyRecords').querySelector('strong').textContent='사진함에 접근할 수 없습니다.';return}if(epoch!==recordsEpoch)return;
@@ -528,7 +531,7 @@ function initializeUpdater(){
  try{const here=new URL(location.href);if(Number(here.searchParams.get('boardUpdate'))===APP_VERSION){here.searchParams.delete('boardUpdate');here.searchParams.delete('boardTs');history.replaceState(null,'',here.href)}}catch{}
  checkRelease(true,false);
 }
-$('f3').value=today();const conf=readLocal('fieldBoardConfigV1',{});for(const id of fields)if(typeof conf.fields?.[id]==='string')$(id).value=conf.fields[id];boardFormat=normalizeBoardFormat(conf.format);if(conf.roomCode)$('roomCode').value=conf.roomCode;if(conf.position)position=conf.position;if(conf.rel)rel=conf.rel;if(conf.scale)$('boardScale').value=conf.scale;if(['auto','landscape','portrait'].includes(conf.cameraDirection))cameraDirection=conf.cameraDirection;
+$('f3').value=today();const conf=readLocal('fieldBoardConfigV1',{});for(const id of fields)if(typeof conf.fields?.[id]==='string')$(id).value=conf.fields[id];boardFormat=normalizeBoardFormat(conf.format);if(conf.roomCode)$('roomCode').value=conf.roomCode;/* Use the default anchor on launch, even if the last session saved a custom position. */resetBoardPosition();if(conf.scale)$('boardScale').value=conf.scale;if(['auto','landscape','portrait'].includes(conf.cameraDirection))cameraDirection=conf.cameraDirection;
 const savedHist=readLocal('fieldBoardHistoryV1',{});for(const id of historyFields){histories[id]=[...new Set([...(Array.isArray(savedHist[id])?savedHist[id]:[]),...(presets[id]||[])])].slice(0,30);remember(id);renderSelect(id);$('sel-'+id).addEventListener('change',e=>{if(e.target.value){$(id).value=e.target.value;remember(id);changed()}e.target.value=''})}
 for(const id of fields){$(id).addEventListener('input',changed);$(id).addEventListener('change',()=>remember(id))}
 $('boardLayout').addEventListener('change',e=>{boardFormat=normalizeBoardFormat({layout:e.target.value});changed()});
@@ -547,7 +550,7 @@ const onOrientationChange=()=>{if(stream&&video.readyState>=2)draw();else update
 orientationMedia.addEventListener?.('change',onOrientationChange);
 window.addEventListener('orientationchange',onOrientationChange);
 window.addEventListener('resize',onOrientationChange);
-$('startCamera').onclick=startCamera;$('stopCamera').onclick=()=>stopCamera();$('captureBtn').onclick=()=>withUpdateBusy(capture);$('switchCamera').onclick=()=>{facing=facing==='environment'?'user':'environment';stopCamera({redraw:false});startCamera()};
+$('startCamera').onclick=startCamera;$('stopCamera').onclick=()=>{stopCamera({redraw:false});if(!loadedImg)resetBoardPosition();updateMode();draw()};$('captureBtn').onclick=()=>withUpdateBusy(capture);$('switchCamera').onclick=()=>{facing=facing==='environment'?'user':'environment';stopCamera({redraw:false});startCamera()};
 $('albumBtn').onclick=()=>$('albumInput').click();$('nativeBtn').onclick=()=>$('nativeCamera').click();$('albumInput').onchange=e=>withUpdateBusy(()=>importFile(e.target));$('nativeCamera').onchange=e=>withUpdateBusy(()=>importFile(e.target));
 $('saveBtn').onclick=saveFinal;$('newPhotoBtn').onclick=newPhoto;$('editBoardBtn').onclick=()=>{if(loadedImg)showTab('form')};$('exitEdit').onclick=()=>withUpdateBusy(async()=>{await commitPhoto();showTab('camera');toast('수정한 보드판을 확인하고 사진을 저장하세요.')});$('copyCode').onclick=copyCode;$('pasteCode').onclick=pasteCode;$('photoSearch').oninput=renderRecords;$('clearSearch').onclick=()=>{$('photoSearch').value='';renderRecords()};
 for(const btn of document.querySelectorAll('.bottom-nav button'))btn.onclick=()=>showTab(btn.dataset.tab);
