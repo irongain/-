@@ -4,17 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#10281f">
-<meta name="board-version" content="5">
+<meta name="board-version" content="6">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="현장 보드판">
-<link rel="manifest" href="./manifest.webmanifest?v=5">
+<link rel="manifest" href="./manifest.webmanifest?v=6">
 <link rel="apple-touch-icon" href="./icon-192.png">
-<link rel="stylesheet" href="./style.css?v=5">
+<link rel="stylesheet" href="./style.css?v=6">
 <title>현장 보드판</title>
 </head>
 <body>
-<header class="app-header"><div class="brand"><div class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></div><div><h1>현장 보드판</h1><p>측량 · 시설물 기록</p></div></div><div class="header-actions"><button class="header-btn update-check" id="updateBtn" type="button"><span>업데이트</span><span class="version-label" id="versionLabel">v5</span></button><button class="header-btn" id="installBtn" type="button">설치 방법</button></div></header>
+<header class="app-header"><div class="brand"><div class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></div><div><h1>현장 보드판</h1><p>측량 · 시설물 기록</p></div></div><div class="header-actions"><button class="header-btn update-check" id="updateBtn" type="button"><span>업데이트</span><span class="version-label" id="versionLabel">v1.06</span></button><button class="header-btn" id="installBtn" type="button">설치 방법</button></div></header>
 <main class="app">
 <div class="update-banner" id="updateBanner" role="status" hidden><div><strong id="updateTitle">새 버전 확인됨</strong><p id="updateMessage">촬영과 편집을 마친 후 적용됩니다.</p></div><button type="button" class="primary small" id="applyUpdateBtn">적용</button></div>
 <div class="workspace" id="workspace">
@@ -50,6 +50,14 @@
  <div class="panel-head"><div><h2>보드판 정보</h2><p>입력한 정보는 사진에 즉시 반영됩니다.</p></div><span class="local-tag" id="formStatus">자동 저장</span></div>
  <div id="editBanner" class="edit-banner" hidden><span id="editBannerText"></span><button class="text-button" id="exitEdit">수정 종료</button></div>
  <button type="button" class="secondary template-shortcut form-template-shortcut" id="openTemplatesForm"><span>보드판 서식 저장 / 불러오기</span><span class="template-count" id="templateCountForm">0</span></button>
+ <div class="form-edit-layout">
+  <details class="form-board-preview" id="formPreviewDetails" open>
+   <summary>보드판 미리보기 <span class="form-preview-live">실시간 반영</span></summary>
+   <div class="form-preview-frame">
+    <canvas id="formBoardCanvas" role="img" aria-label="현재 보드판 미리보기"></canvas>
+   </div>
+  </details>
+  <div class="form-fields">
  <div class="form-group"><h3>현장 정보</h3>
   <label for="f1">공사명</label><div class="input-row"><input id="f1" placeholder="공사명을 입력하세요" autocomplete="off"><select id="sel-f1" aria-label="이전 공사명"><option value="">이전 기록</option></select></div>
   <label for="f2">공사구간</label><div class="input-row"><input id="f2" placeholder="공사구간을 입력하세요" autocomplete="off"><select id="sel-f2" aria-label="이전 공사구간"><option value="">이전 기록</option></select></div>
@@ -62,6 +70,8 @@
   <div class="paired"><div><label for="f8">이격거리</label><input id="f8" value="직접측량"></div><div><label for="f9">심도</label><input id="f9" placeholder="예: 1.20m"></div></div>
  </div>
  <details class="share-box"><summary>현장 정보 공유</summary><p>공사명과 공사구간만 코드로 공유합니다. 사진은 전송하지 않습니다.</p><label for="roomCode">현장 코드</label><input id="roomCode" placeholder="현장 코드를 입력하세요"><div class="capture-options"><button class="secondary" id="copyCode">공유 코드 복사</button><button class="secondary" id="pasteCode">코드 불러오기</button></div><textarea id="shareText" rows="3" placeholder="복사한 공유 코드가 여기에 표시됩니다." aria-label="공유 코드"></textarea></details>
+  </div>
+ </div>
 </section>
 </div>
 <section class="panel records-panel" id="recordsPanel">
@@ -101,5 +111,5 @@
 </dialog>
 <dialog id="installDialog"><h2>iPhone 홈 화면에 추가</h2><ol><li>이 페이지를 Safari에서 여세요.</li><li>공유 버튼을 누르고 <b>홈 화면에 추가</b>를 선택하세요.</li><li>추가를 누른 후 홈 화면 아이콘으로 실행하세요.</li></ol><p>카메라 권한을 요청하면 허용해 주세요. 사진 저장은 공유 화면에서 사진 저장 또는 파일에 저장을 선택할 수 있습니다.</p><button id="closeInstall" class="primary">확인</button></dialog>
 <dialog id="imageDialog"><h2>완성 사진</h2><img id="exportImage" alt="보드판이 합성된 사진"><p>사진을 길게 눌러 저장하거나 아래 버튼으로 JPG 파일을 받으세요.</p><div class="capture-options"><a class="primary" id="exportDownload" download="board.jpg">JPG 받기</a><button class="secondary" id="closeImage">닫기</button></div></dialog>
-<script src="./app.js?v=5"></script>
+<script src="./app.js?v=6"></script>
 </body></html>

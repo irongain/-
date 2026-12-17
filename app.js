@@ -1,9 +1,13 @@
 'use strict';
-const APP_VERSION=5;
+const APP_VERSION=6;
+// Internal integer release ID stays compatible with v5. The display advances by .01 on every release.
+function releaseLabel(release){return 'v'+(1+Math.floor(release/100))+'.'+String(release%100).padStart(2,'0')}
 const $=id=>document.getElementById(id);
 const fields=['f1','f2','f3','f4','f5','f6','f7','f8','f9'], historyFields=['f1','f2','f3','f4','f6','f7'];
 const presets={f4:['제수변','소화전','공기변','이토변','관로'],f6:['주철(소프트)','DCIP','PE','STS','PVC'],f7:['50','80','100','150','200','300']};
 const canvas=$('boardCanvas'),ctx=canvas.getContext('2d'),video=$('cameraVideo');
+const formBoardCanvas=$('formBoardCanvas'),formBoardCtx=formBoardCanvas.getContext('2d');
+let previewSignature='';
 let loadedImg=null,originalData='',photoId=null,photoCreated=0,stream=null,facing='environment',opening=false,cameraEpoch=0,frame=0,position='TL',rel={x:.025,y:.025},box={x:0,y:0,w:0,h:0},drag=null,toastTimer,saveTimer,recordsEpoch=0,loadingEpoch=0,dbPromise,exportURL='';
 let histories={},cameraDirection='auto',cameraRotation=0,lastFrameLabel='';
 const readLocal=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key)||'null')??fallback}catch{return fallback}};
@@ -61,6 +65,7 @@ function updateMode(){
  $('editStatus').textContent=photoId?'사진함에 기록됨':'';
  updateButtons();
  updateOrientationUI(stream?currentCameraGeometry():null);
+ renderFormBoardPreview();
 }
 function remember(id){if(!historyFields.includes(id))return;const v=$(id).value.trim();if(!v)return;histories[id]=[v,...(histories[id]||[]).filter(x=>x!==v)].slice(0,30);renderSelect(id);putLocal('fieldBoardHistoryV1',histories)}
 function renderSelect(id){const el=$('sel-'+id),label=id==='f1'||id==='f2'?'이전 기록':id==='f3'?'최근':'목록';el.replaceChildren(new Option(label,''));for(const value of histories[id]||[])el.add(new Option(value,value));}
@@ -105,8 +110,64 @@ async function renderRecords(){
  $('photoCount').textContent=records.length;const kw=$('photoSearch').value.trim().toLowerCase();const list=records.filter(r=>!kw||Object.values(r.fields).join(' ').toLowerCase().includes(kw));$('recordsGrid').replaceChildren();$('emptyRecords').hidden=list.length>0;$('emptyRecords').querySelector('strong').textContent=records.length?'검색 결과가 없습니다.':'아직 기록된 사진이 없습니다.';
  for(const rec of list){const f=rec.fields;const item=document.createElement('article');item.className='record'+(rec.id===photoId?' selected':'');const btn=document.createElement('button');btn.className='record-open';btn.type='button';btn.onclick=()=>withUpdateBusy(()=>restoreRecord(rec.id));const img=document.createElement('img');img.src=rec.thumb||rec.originalData;img.alt=(f.f5||'측점 미입력')+' 현장 사진';img.loading='lazy';const info=document.createElement('div');info.className='record-text';const point=document.createElement('strong');point.textContent=f.f5||'측점 미입력';const spec=document.createElement('span');spec.textContent=[f.f4,f.f6,f.f7?'D'+f.f7:''].filter(Boolean).join(' · ');const date=document.createElement('span');date.textContent=[f.f3,f.f2].filter(Boolean).join(' · ');info.append(point,spec,date);btn.append(img,info);const del=document.createElement('button');del.className='delete-record';del.textContent='×';del.setAttribute('aria-label',point.textContent+' 사진 삭제');del.onclick=async()=>{if(!confirm('이 사진 기록을 삭제할까요? 별도로 저장한 JPG는 삭제되지 않습니다.'))return;try{await commitPhoto();if(rec.id===photoId){photoId=null;clearTimeout(saveTimer);updateMode()}await removeRecord(rec.id);renderRecords();toast('사진함에서 삭제했습니다.')}catch{toast('삭제하지 못했습니다.')}};item.append(btn,del);$('recordsGrid').append(item)}
 }
-function fitText(value,x,y,maxW,maxFont){const text=String(value??'');if(!text)return;let size=maxFont;ctx.font='bold '+size+'px "Apple SD Gothic Neo","Malgun Gothic",sans-serif';const width=ctx.measureText(text).width;if(width>maxW){size=Math.max(5,size*maxW/width);ctx.font='bold '+size+'px "Apple SD Gothic Neo","Malgun Gothic",sans-serif'}ctx.fillText(text,x,y,maxW)}
-function wrapTitle(str,width,font){ctx.font='bold '+font+'px "Apple SD Gothic Neo","Malgun Gothic",sans-serif';if(ctx.measureText(str).width<=width||str.length<2)return[str];let split=Math.ceil(str.length/2),sp=str.lastIndexOf(' ',split+3);if(sp>3&&sp<str.length-3)split=sp;return[str.slice(0,split).trim(),str.slice(split).trim()]}
+// Both final photo composition and the form preview use exactly the same
+// layout, text fitting, labels and grid lines. Neither canvas changes form data.
+function fitText(context,value,x,y,maxW,maxFont){
+ const text=String(value??'');if(!text)return;
+ let size=maxFont;context.font='bold '+size+'px "Apple SD Gothic Neo","Malgun Gothic",sans-serif';
+ const width=context.measureText(text).width;
+ if(width>maxW){size=Math.max(5,size*maxW/width);context.font='bold '+size+'px "Apple SD Gothic Neo","Malgun Gothic",sans-serif'}
+ context.fillText(text,x,y,maxW);
+}
+function wrapTitle(context,str,width,font){
+ context.font='bold '+font+'px "Apple SD Gothic Neo","Malgun Gothic",sans-serif';
+ if(context.measureText(str).width<=width||str.length<2)return[str];
+ let split=Math.ceil(str.length/2),sp=str.lastIndexOf(' ',split+3);
+ if(sp>3&&sp<str.length-3)split=sp;
+ return[str.slice(0,split).trim(),str.slice(split).trim()];
+}
+function boardHeight(width){return width*.095*7.65}
+function renderBoard(context,bx,by,bw,v){
+ const row=bw*.095,first=row*1.65,bh=boardHeight(bw);
+ context.save();
+ context.fillStyle='#fff';context.fillRect(bx,by,bw,bh);
+ context.strokeStyle='#000';context.lineWidth=Math.max(1,bw*.0034);context.strokeRect(bx,by,bw,bh);
+ const c1=bw*.25,c3=bw*.62,c4=bw*.78;context.beginPath();
+ for(let n=0;n<6;n++){const y=by+first+row*n;context.moveTo(bx,y);context.lineTo(bx+bw,y)}
+ context.moveTo(bx+c1,by);context.lineTo(bx+c1,by+bh);
+ for(const c of[c3,c4]){context.moveTo(bx+c,by+first+row*4);context.lineTo(bx+c,by+bh)}
+ context.stroke();
+ context.fillStyle='#111';context.textAlign='left';context.textBaseline='middle';
+ const font=row*.55,pad=bw*.018,ft=(s,x,y,width)=>fitText(context,s,bx+x+pad,by+y,width-2*pad,font);
+ ft('공사명',0,first/2,c1);const lines=wrapTitle(context,v.f1,bw-c1-2*pad,font);
+ lines.forEach((line,i)=>ft(line,c1,first*(i+.5)/lines.length,bw-c1));
+ [['공사구간',v.f2],['일 자',v.f3],['시설물명',v.f4],['측점번호',v.f5]].forEach(([label,val],i)=>{const y=first+row*(i+.5);ft(label,0,y,c1);ft(val,c1,y,bw-c1)});
+ [['관종',v.f6,'관경',v.f7],['이격거리',v.f8,'심도',v.f9]].forEach(([a,b,c,d],i)=>{const y=first+row*(i+4.5);ft(a,0,y,c1);ft(b,c1,y,c3-c1);ft(c,c3,y,c4-c3);ft(d,c4,y,bw-c4)});
+ context.restore();
+}
+function renderFormBoardPreview(){
+ if(!formBoardCtx)return;
+ const v=formValues(),signature=JSON.stringify(v);
+ if(signature===previewSignature&&formBoardCanvas.width>0)return;
+ previewSignature=signature;
+ const width=800,padding=4;
+ formBoardCanvas.width=width+padding*2;
+ formBoardCanvas.height=Math.ceil(boardHeight(width))+padding*2;
+ formBoardCtx.clearRect(0,0,formBoardCanvas.width,formBoardCanvas.height);
+ renderBoard(formBoardCtx,padding,padding,width,v);
+ formBoardCanvas.setAttribute('aria-label','보드판 미리보기. '+[['공사명',v.f1],['공사구간',v.f2],['일자',v.f3],['시설물명',v.f4],['측점번호',v.f5],['관종',v.f6],['관경',v.f7],['이격거리',v.f8],['심도',v.f9]].map(([name,value])=>name+' '+(value||'미입력')).join(' · '));
+}
+function initializeFormPreviewSize(){
+ const header=document.querySelector('.app-header');
+ const update=()=>{
+  if(header)document.documentElement.style.setProperty('--app-header-h',Math.ceil(header.getBoundingClientRect().height)+'px');
+  const vh=window.visualViewport?.height||window.innerHeight;
+  if(vh)document.documentElement.style.setProperty('--form-preview-height',Math.min(220,Math.max(88,Math.round(vh*.26)))+'px');
+ };
+ update();window.addEventListener('resize',update);
+ window.visualViewport?.addEventListener('resize',update);
+ if(header&&'ResizeObserver' in window)new ResizeObserver(update).observe(header);
+}
 function draw(){
  const g=stream&&video.readyState>=2?currentCameraGeometry():null;
  const source=g?video:loadedImg;
@@ -116,16 +177,11 @@ function draw(){
  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
  if(g){paintCameraFrame(ctx,video,g);const label=(g.w>g.h?'가로':'세로')+' · '+g.w+' × '+g.h+' px'+(g.cropped?' (중앙 영역 촬영)':'');if(label!==lastFrameLabel){$('frameInfo').textContent=label;lastFrameLabel=label}}
  else if(source)ctx.drawImage(source,0,0,w,h);else{ctx.fillStyle='#30483b';ctx.fillRect(0,0,w,h);ctx.strokeStyle='#536b5d';ctx.lineWidth=1;for(let i=0;i<=w;i+=40){ctx.beginPath();ctx.moveTo(i,0);ctx.lineTo(i,h);ctx.stroke()}for(let i=0;i<=h;i+=40){ctx.beginPath();ctx.moveTo(0,i);ctx.lineTo(w,i);ctx.stroke()}}
- const bw=Math.min(w*Number($('boardScale').value)/100,h*.96/(.095*7.65)),row=bw*.095,first=row*1.65,bh=first+6*row;
+ const bw=Math.min(w*Number($('boardScale').value)/100,h*.96/(.095*7.65)),bh=boardHeight(bw);
  let bx=rel.x*w,by=rel.y*h;
  if(position!=='CUSTOM'){bx=position.endsWith('R')?w-bw-w*.025:w*.025;by=position.startsWith('B')?h-bh-h*.025:h*.025}
  bx=Math.max(0,Math.min(w-bw,bx));by=Math.max(0,Math.min(h-bh,by));box={x:bx,y:by,w:bw,h:bh};rel={x:bx/w,y:by/h};
- ctx.fillStyle='#fff';ctx.fillRect(bx,by,bw,bh);ctx.strokeStyle='#000';ctx.lineWidth=Math.max(1,bw*.0034);ctx.strokeRect(bx,by,bw,bh);
- const c1=bw*.25,c3=bw*.62,c4=bw*.78;ctx.beginPath();for(let n=0;n<6;n++){const y=by+first+row*n;ctx.moveTo(bx,y);ctx.lineTo(bx+bw,y)}ctx.moveTo(bx+c1,by);ctx.lineTo(bx+c1,by+bh);for(const c of[c3,c4]){ctx.moveTo(bx+c,by+first+row*4);ctx.lineTo(bx+c,by+bh)}ctx.stroke();
- ctx.fillStyle='#111';ctx.textAlign='left';ctx.textBaseline='middle';const font=row*.55,pad=bw*.018,ft=(s,x,y,width)=>fitText(s,bx+x+pad,by+y,width-2*pad,font),v=formValues();
- ft('공사명',0,first/2,c1);const lines=wrapTitle(v.f1,bw-c1-2*pad,font);lines.forEach((line,i)=>ft(line,c1,first*(i+.5)/lines.length,bw-c1));
- [['공사구간',v.f2],['일 자',v.f3],['시설물명',v.f4],['측점번호',v.f5]].forEach(([label,val],i)=>{const y=first+row*(i+.5);ft(label,0,y,c1);ft(val,c1,y,bw-c1)});
- [['관종',v.f6,'관경',v.f7],['이격거리',v.f8,'심도',v.f9]].forEach(([a,b,c,d],i)=>{const y=first+row*(i+4.5);ft(a,0,y,c1);ft(b,c1,y,c3-c1);ft(c,c3,y,c4-c3);ft(d,c4,y,bw-c4)})
+ renderBoard(ctx,bx,by,bw,formValues());
 }
 function coordinates(e){const r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left)*canvas.width/r.width,y:(e.clientY-r.top)*canvas.height/r.height}}
 canvas.addEventListener('pointerdown',e=>{const p=coordinates(e);if(p.x>=box.x&&p.x<=box.x+box.w&&p.y>=box.y&&p.y<=box.y+box.h){drag={x:p.x-box.x,y:p.y-box.y,id:e.pointerId};canvas.setPointerCapture?.(e.pointerId);e.preventDefault()}});
@@ -145,7 +201,7 @@ function saveFinal(){
   else exportFallback(file,name);
  }catch{toast('JPG를 만들지 못했습니다. 다시 시도하세요.')}
 }
-function showTab(tab){document.querySelector('.app').dataset.tab=tab;for(const b of document.querySelectorAll('[data-tab]')){const selected=b.dataset.tab===tab;b.classList.toggle('selected',selected);if(selected)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')}if(tab==='records')renderRecords();if(tab!=='camera'&&useMobileTabs()&&(stream||opening))stopCamera();window.scrollTo({top:0,behavior:'instant'})}
+function showTab(tab){document.querySelector('.app').dataset.tab=tab;for(const b of document.querySelectorAll('[data-tab]')){const selected=b.dataset.tab===tab;b.classList.toggle('selected',selected);if(selected)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')}if(tab==='records')renderRecords();if(tab==='form')renderFormBoardPreview();if(tab!=='camera'&&useMobileTabs()&&(stream||opening))stopCamera();window.scrollTo({top:0,behavior:'instant'})}
 // Named templates are board data only. They do not contain photos and use their own
 // localStorage key so existing photo and field-history storage remains unchanged.
 const TEMPLATE_KEY='fieldBoardTemplatesV1',TEMPLATE_FORMAT='field-board-templates';
@@ -284,10 +340,10 @@ async function uncachedFetch(url){
  finally{clearTimeout(timer)}
 }
 function updateBanner(){
- $('versionLabel').textContent='v'+APP_VERSION;$('updateBtn').classList.toggle('ready',!!readyRelease);
+ $('versionLabel').textContent=releaseLabel(APP_VERSION);$('updateBtn').classList.toggle('ready',!!readyRelease);
  $('updateBanner').hidden=!readyRelease;
  if(!readyRelease)return;
- $('updateTitle').textContent='새 버전 v'+readyRelease.version+' 준비됨';
+ $('updateTitle').textContent='새 버전 '+releaseLabel(readyRelease.version)+' 준비됨';
  $('updateMessage').textContent=canApplyRelease(true)?'안전한 시점에 자동으로 적용됩니다.':'촬영·편집을 마친 후 적용됩니다.';
 }
 function canApplyRelease(manual=false){
@@ -350,7 +406,7 @@ async function checkRelease(force=false,manual=false){
   if(!Number.isSafeInteger(latest)||latest<1)throw Error('Invalid release metadata');
   if(latest===APP_VERSION){
    readyRelease=null;updateBanner();
-   if(manual)toast('현재 최신 버전 v'+APP_VERSION+'입니다.');
+   if(manual)toast('현재 최신 버전 '+releaseLabel(APP_VERSION)+'입니다.');
    return;
   }
   if(latest<APP_VERSION){if(manual)toast('서버의 배포 반영을 기다리고 있습니다.');return}
@@ -381,7 +437,7 @@ async function checkRelease(force=false,manual=false){
  }finally{checkingRelease=false}
 }
 function initializeUpdater(){
- $('versionLabel').textContent='v'+APP_VERSION;
+ $('versionLabel').textContent=releaseLabel(APP_VERSION);
  $('updateBtn').onclick=()=>readyRelease?applyReadyRelease(true):checkRelease(true,true);
  $('applyUpdateBtn').onclick=()=>applyReadyRelease(true);
  // Track active interaction and native file selection in addition to the
@@ -440,4 +496,5 @@ $('installBtn').onclick=()=>$('installDialog').showModal();$('closeInstall').onc
 window.addEventListener('pagehide',()=>{commitPhoto();stopCamera({redraw:false})});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){commitPhoto();if(stream||opening)stopCamera()}});
 updateMode();draw();renderRecords();
+initializeFormPreviewSize();
 initializeUpdater();
