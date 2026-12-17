@@ -1,4 +1,5 @@
 'use strict';
+const APP_VERSION=5;
 const $=id=>document.getElementById(id);
 const fields=['f1','f2','f3','f4','f5','f6','f7','f8','f9'], historyFields=['f1','f2','f3','f4','f6','f7'];
 const presets={f4:['제수변','소화전','공기변','이토변','관로'],f6:['주철(소프트)','DCIP','PE','STS','PVC'],f7:['50','80','100','150','200','300']};
@@ -63,7 +64,7 @@ function updateMode(){
 }
 function remember(id){if(!historyFields.includes(id))return;const v=$(id).value.trim();if(!v)return;histories[id]=[v,...(histories[id]||[]).filter(x=>x!==v)].slice(0,30);renderSelect(id);putLocal('fieldBoardHistoryV1',histories)}
 function renderSelect(id){const el=$('sel-'+id),label=id==='f1'||id==='f2'?'이전 기록':id==='f3'?'최근':'목록';el.replaceChildren(new Option(label,''));for(const value of histories[id]||[])el.add(new Option(value,value));}
-function persistConfig(){const ok=putLocal('fieldBoardConfigV1',{...currentState(),roomCode:$('roomCode').value,cameraDirection});$('formStatus').textContent=ok?'자동 저장':'저장 불가';}
+function persistConfig(){const ok=putLocal('fieldBoardConfigV1',{...currentState(),roomCode:$('roomCode').value,cameraDirection});$('formStatus').textContent=ok?'자동 저장':'저장 불가';return ok;}
 function changed(){persistConfig();updateMode();if(!stream)draw();clearTimeout(saveTimer);if(photoId)saveTimer=setTimeout(()=>commitPhoto(),240)}
 function openDB(){if(!dbPromise){dbPromise=new Promise((resolve,reject)=>{const req=indexedDB.open('FieldBoardPhotosV1',1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('photos'))req.result.createObjectStore('photos',{keyPath:'id'})};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);req.onblocked=()=>reject(new Error('데이터베이스가 다른 창에서 사용 중입니다.'))}).catch(e=>{dbPromise=null;throw e})}return dbPromise}
 async function writeRecord(record){const db=await openDB();return new Promise((resolve,reject)=>{const tx=db.transaction('photos','readwrite');tx.objectStore('photos').put(record);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error('저장 취소'))})}
@@ -102,7 +103,7 @@ async function restoreRecord(id){let epoch=++loadingEpoch;await commitPhoto();if
 async function renderRecords(){
  const epoch=++recordsEpoch;let records;try{records=await allRecords()}catch{$('storage-note')?.remove();if(epoch===recordsEpoch)$('emptyRecords').querySelector('strong').textContent='사진함에 접근할 수 없습니다.';return}if(epoch!==recordsEpoch)return;
  $('photoCount').textContent=records.length;const kw=$('photoSearch').value.trim().toLowerCase();const list=records.filter(r=>!kw||Object.values(r.fields).join(' ').toLowerCase().includes(kw));$('recordsGrid').replaceChildren();$('emptyRecords').hidden=list.length>0;$('emptyRecords').querySelector('strong').textContent=records.length?'검색 결과가 없습니다.':'아직 기록된 사진이 없습니다.';
- for(const rec of list){const f=rec.fields;const item=document.createElement('article');item.className='record'+(rec.id===photoId?' selected':'');const btn=document.createElement('button');btn.className='record-open';btn.type='button';btn.onclick=()=>restoreRecord(rec.id);const img=document.createElement('img');img.src=rec.thumb||rec.originalData;img.alt=(f.f5||'측점 미입력')+' 현장 사진';img.loading='lazy';const info=document.createElement('div');info.className='record-text';const point=document.createElement('strong');point.textContent=f.f5||'측점 미입력';const spec=document.createElement('span');spec.textContent=[f.f4,f.f6,f.f7?'D'+f.f7:''].filter(Boolean).join(' · ');const date=document.createElement('span');date.textContent=[f.f3,f.f2].filter(Boolean).join(' · ');info.append(point,spec,date);btn.append(img,info);const del=document.createElement('button');del.className='delete-record';del.textContent='×';del.setAttribute('aria-label',point.textContent+' 사진 삭제');del.onclick=async()=>{if(!confirm('이 사진 기록을 삭제할까요? 별도로 저장한 JPG는 삭제되지 않습니다.'))return;try{await commitPhoto();if(rec.id===photoId){photoId=null;clearTimeout(saveTimer);updateMode()}await removeRecord(rec.id);renderRecords();toast('사진함에서 삭제했습니다.')}catch{toast('삭제하지 못했습니다.')}};item.append(btn,del);$('recordsGrid').append(item)}
+ for(const rec of list){const f=rec.fields;const item=document.createElement('article');item.className='record'+(rec.id===photoId?' selected':'');const btn=document.createElement('button');btn.className='record-open';btn.type='button';btn.onclick=()=>withUpdateBusy(()=>restoreRecord(rec.id));const img=document.createElement('img');img.src=rec.thumb||rec.originalData;img.alt=(f.f5||'측점 미입력')+' 현장 사진';img.loading='lazy';const info=document.createElement('div');info.className='record-text';const point=document.createElement('strong');point.textContent=f.f5||'측점 미입력';const spec=document.createElement('span');spec.textContent=[f.f4,f.f6,f.f7?'D'+f.f7:''].filter(Boolean).join(' · ');const date=document.createElement('span');date.textContent=[f.f3,f.f2].filter(Boolean).join(' · ');info.append(point,spec,date);btn.append(img,info);const del=document.createElement('button');del.className='delete-record';del.textContent='×';del.setAttribute('aria-label',point.textContent+' 사진 삭제');del.onclick=async()=>{if(!confirm('이 사진 기록을 삭제할까요? 별도로 저장한 JPG는 삭제되지 않습니다.'))return;try{await commitPhoto();if(rec.id===photoId){photoId=null;clearTimeout(saveTimer);updateMode()}await removeRecord(rec.id);renderRecords();toast('사진함에서 삭제했습니다.')}catch{toast('삭제하지 못했습니다.')}};item.append(btn,del);$('recordsGrid').append(item)}
 }
 function fitText(value,x,y,maxW,maxFont){const text=String(value??'');if(!text)return;let size=maxFont;ctx.font='bold '+size+'px "Apple SD Gothic Neo","Malgun Gothic",sans-serif';const width=ctx.measureText(text).width;if(width>maxW){size=Math.max(5,size*maxW/width);ctx.font='bold '+size+'px "Apple SD Gothic Neo","Malgun Gothic",sans-serif'}ctx.fillText(text,x,y,maxW)}
 function wrapTitle(str,width,font){ctx.font='bold '+font+'px "Apple SD Gothic Neo","Malgun Gothic",sans-serif';if(ctx.measureText(str).width<=width||str.length<2)return[str];let split=Math.ceil(str.length/2),sp=str.lastIndexOf(' ',split+3);if(sp>3&&sp<str.length-3)split=sp;return[str.slice(0,split).trim(),str.slice(split).trim()]}
@@ -260,6 +261,155 @@ async function importTemplates(input){
 function makeShare(){const data={code:$('roomCode').value.trim(),f1:$('f1').value.trim(),f2:$('f2').value.trim()};const bytes=new TextEncoder().encode(JSON.stringify(data));return 'BOARD_SHARE:'+btoa(Array.from(bytes,b=>String.fromCharCode(b)).join(''))}
 async function copyCode(){const text=makeShare();$('shareText').value=text;try{await navigator.clipboard.writeText(text);toast('공유 코드가 복사되었습니다.')}catch{$('shareText').focus();$('shareText').select();toast('공유 코드를 길게 눌러 복사하세요.')}}
 async function pasteCode(){let text=$('shareText').value.trim();if(!text){try{text=await navigator.clipboard.readText()}catch{}}if(!text){$('shareText').focus();toast('공유 코드를 입력란에 붙여넣으세요.');return}try{const prefix='BOARD_SHARE:';if(!text.startsWith(prefix))throw Error();const json=new TextDecoder().decode(Uint8Array.from(atob(text.slice(prefix.length)),c=>c.charCodeAt(0)));const data=JSON.parse(json);for(const key of ['f1','f2'])if(typeof data[key]==='string'){$(key).value=data[key];remember(key)}if(typeof data.code==='string')$('roomCode').value=data.code;changed();toast('현장 정보가 적용되었습니다.')}catch{toast('공유 코드의 형식이 올바르지 않습니다.')}}
+// Release metadata is independent of camera, photo, and template storage.
+const UPDATE_ATTEMPT_KEY='fieldBoardUpdateAttemptV1';
+const RELEASE_ROOT=new URL('./',location.href);
+let updateRegistration=null,checkingRelease=false,lastReleaseCheck=0,readyRelease=null,
+ updateTimer=null,applyingRelease=false,lastInteraction=0,updateOperations=0,pickerBusyUntil=0;
+function releaseUrl(path,version){
+ const url=new URL(path,RELEASE_ROOT);
+ url.searchParams.set('boardUpdate',String(version));
+ url.searchParams.set('boardTs',String(Date.now()));
+ return url;
+}
+function isNewRelease(value){return Number.isSafeInteger(value)&&value>APP_VERSION}
+function matchesRelease(html,version){
+ const stamp=String(version);
+ return html.includes('name="board-version" content="'+stamp+'"')&&
+ html.includes('app.js?v='+stamp+'"')&&html.includes('style.css?v='+stamp+'"');
+}
+async function uncachedFetch(url){
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+ try{const response=await fetch(url,{cache:'no-store',credentials:'same-origin',signal:controller.signal});if(!response.ok)throw Error('HTTP '+response.status);return response}
+ finally{clearTimeout(timer)}
+}
+function updateBanner(){
+ $('versionLabel').textContent='v'+APP_VERSION;$('updateBtn').classList.toggle('ready',!!readyRelease);
+ $('updateBanner').hidden=!readyRelease;
+ if(!readyRelease)return;
+ $('updateTitle').textContent='새 버전 v'+readyRelease.version+' 준비됨';
+ $('updateMessage').textContent=canApplyRelease(true)?'안전한 시점에 자동으로 적용됩니다.':'촬영·편집을 마친 후 적용됩니다.';
+}
+function canApplyRelease(manual=false){
+ if(document.hidden||stream||opening||loadedImg||photoId||drag||updateOperations>0||Date.now()<pickerBusyUntil||document.querySelector('dialog[open]'))return false;
+ const focused=document.activeElement;
+ if(focused&&(focused.isContentEditable||['INPUT','TEXTAREA','SELECT'].includes(focused.tagName)))return false;
+ return manual||Date.now()-lastInteraction>3500;
+}
+function recentReloadAttempt(version){
+ const a=readLocal(UPDATE_ATTEMPT_KEY,{});
+ return a.version===version&&Date.now()-Number(a.at)<120000;
+}
+function scheduleReleaseReload(){
+ if(!readyRelease||applyingRelease||updateTimer)return;
+ updateTimer=setTimeout(()=>{updateTimer=null;applyReadyRelease(false)},1100);
+}
+async function withUpdateBusy(fn){
+ updateOperations++;
+ try{return await fn()}finally{updateOperations--;scheduleReleaseReload()}
+}
+async function applyReadyRelease(manual=false){
+ if(!readyRelease||applyingRelease)return;
+ if(!canApplyRelease(manual)){
+  updateBanner();
+  if(manual)toast('촬영·편집을 마치고 사진을 저장한 뒤 새 사진을 눌러 주세요.');
+  return;
+ }
+ if(!manual&&recentReloadAttempt(readyRelease.version)){
+  $('updateMessage').textContent='서버 반영을 기다리고 있습니다. 잠시 후 적용을 눌러 주세요.';
+  return;
+ }
+ applyingRelease=true;
+ try{
+  // Wait for previously queued photo writes without deleting or rewriting any
+  // IndexedDB databases; a current photo is never interrupted by auto refresh.
+  await commitQueue.catch(()=>{});
+  if(!canApplyRelease(manual)){applyingRelease=false;return}
+  if(!persistConfig()){
+   applyingRelease=false;
+   $('updateMessage').textContent='현재 보드판 정보를 저장할 수 없어 자동 갱신을 보류했습니다.';
+   if(manual)toast('보드판 정보를 먼저 확인해 주세요. 자동 저장이 불가능합니다.');
+   return;
+  }
+  const next=readyRelease;
+  if(!putLocal(UPDATE_ATTEMPT_KEY,{version:next.version,at:Date.now()})){applyingRelease=false;return}
+  $('updateMessage').textContent='업데이트를 적용하고 있습니다.';
+  // This is same-origin and inside the existing PWA's scope; it does not
+  // install another icon or clear the application's database.
+  location.replace(next.url);
+ }catch{applyingRelease=false;toast('새 버전으로 이동하지 못했습니다. 다시 확인해 주세요.')}
+}
+async function checkRelease(force=false,manual=false){
+ if(checkingRelease||document.hidden)return;
+ const now=Date.now();if(!force&&now-lastReleaseCheck<15000)return;
+ lastReleaseCheck=now;checkingRelease=true;
+ if(manual)toast('새 버전을 확인하고 있습니다.');
+ try{
+  const marker=await uncachedFetch(releaseUrl('version.json',APP_VERSION));
+  const data=await marker.json(),latest=data.version;
+  if(!Number.isSafeInteger(latest)||latest<1)throw Error('Invalid release metadata');
+  if(latest===APP_VERSION){
+   readyRelease=null;updateBanner();
+   if(manual)toast('현재 최신 버전 v'+APP_VERSION+'입니다.');
+   return;
+  }
+  if(latest<APP_VERSION){if(manual)toast('서버의 배포 반영을 기다리고 있습니다.');return}
+  if(!readyRelease||readyRelease.version!==latest){
+   // Validate the new HTML itself. GitHub's version marker may reach the CDN
+   // before its index or scripts, so never reload based on a marker alone.
+   const target=releaseUrl('index.html',latest);
+   const verification=await uncachedFetch(target);
+   const html=await verification.text();
+   if(!matchesRelease(html,latest)){
+    if(manual)toast('새 버전은 확인됐지만 사이트가 아직 배포 중입니다. 잠시 후 다시 확인해 주세요.');
+    return;
+   }
+   const scriptUrl=releaseUrl('app.js',latest);scriptUrl.searchParams.set('v',String(latest));
+   const script=(await uncachedFetch(scriptUrl));const js=await script.text();
+   if(!js.includes('const APP_VERSION='+latest+';')){
+    if(manual)toast('새 버전의 파일이 반영 중입니다. 잠시 후 확인해 주세요.');
+    return;
+   }
+   readyRelease={version:latest,url:target.href};
+   updateRegistration?.update().catch(()=>{});
+  }
+  updateBanner();
+  if(manual)await applyReadyRelease(true);else scheduleReleaseReload();
+ }catch{
+  // Offline use remains possible. A failed online check never clears data.
+  if(manual)toast('업데이트 여부를 확인할 수 없습니다. 인터넷 연결이나 GitHub 배포 상태를 확인해 주세요.');
+ }finally{checkingRelease=false}
+}
+function initializeUpdater(){
+ $('versionLabel').textContent='v'+APP_VERSION;
+ $('updateBtn').onclick=()=>readyRelease?applyReadyRelease(true):checkRelease(true,true);
+ $('applyUpdateBtn').onclick=()=>applyReadyRelease(true);
+ // Track active interaction and native file selection in addition to the
+ // camera/dialog states, so a background refresh cannot interrupt field work.
+ for(const eventName of ['pointerdown','keydown','input'])document.addEventListener(eventName,event=>{lastInteraction=Date.now();if(eventName==='pointerdown')pickerBusyUntil=0},{passive:true});
+ for(const id of ['nativeCamera','albumInput','templateImportInput']){
+  const input=$(id);
+  input.addEventListener('click',()=>{pickerBusyUntil=Date.now()+120000});
+  for(const eventName of ['change','cancel'])input.addEventListener(eventName,()=>{pickerBusyUntil=0});
+ }
+ if('serviceWorker' in navigator&&location.protocol==='https:'){
+  navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(reg=>{
+   updateRegistration=reg;reg.update().catch(()=>{});
+  }).catch(()=>{});
+  navigator.serviceWorker.addEventListener('controllerchange',()=>checkRelease(true,false));
+ }
+ window.addEventListener('pageshow',()=>checkRelease(false,false));
+ window.addEventListener('focus',()=>{checkRelease(false,false);scheduleReleaseReload()});
+ window.addEventListener('online',()=>checkRelease(true,false));
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden){pickerBusyUntil=0;checkRelease(false,false);scheduleReleaseReload()}});
+ // Installed iOS web apps are suspended in the background. Re-check on
+ // reopening, and periodically only while the app is visible.
+ setInterval(()=>{if(!document.hidden)checkRelease(false,false)},60000);
+ setInterval(()=>{if(readyRelease&&!document.hidden){updateBanner();scheduleReleaseReload()}},5000);
+ // Strip only parameters generated by our own successful update.
+ try{const here=new URL(location.href);if(Number(here.searchParams.get('boardUpdate'))===APP_VERSION){here.searchParams.delete('boardUpdate');here.searchParams.delete('boardTs');history.replaceState(null,'',here.href)}}catch{}
+ checkRelease(true,false);
+}
 $('f3').value=today();const conf=readLocal('fieldBoardConfigV1',{});for(const id of fields)if(typeof conf.fields?.[id]==='string')$(id).value=conf.fields[id];if(conf.roomCode)$('roomCode').value=conf.roomCode;if(conf.position)position=conf.position;if(conf.rel)rel=conf.rel;if(conf.scale)$('boardScale').value=conf.scale;if(['auto','landscape','portrait'].includes(conf.cameraDirection))cameraDirection=conf.cameraDirection;
 const savedHist=readLocal('fieldBoardHistoryV1',{});for(const id of historyFields){histories[id]=[...new Set([...(Array.isArray(savedHist[id])?savedHist[id]:[]),...(presets[id]||[])])].slice(0,30);remember(id);renderSelect(id);$('sel-'+id).addEventListener('change',e=>{if(e.target.value){$(id).value=e.target.value;remember(id);changed()}e.target.value=''})}
 for(const id of fields){$(id).addEventListener('input',changed);$(id).addEventListener('change',()=>remember(id))}
@@ -274,8 +424,8 @@ const onOrientationChange=()=>{if(stream&&video.readyState>=2)draw();else update
 orientationMedia.addEventListener?.('change',onOrientationChange);
 window.addEventListener('orientationchange',onOrientationChange);
 window.addEventListener('resize',onOrientationChange);
-$('startCamera').onclick=startCamera;$('stopCamera').onclick=()=>stopCamera();$('captureBtn').onclick=capture;$('switchCamera').onclick=()=>{facing=facing==='environment'?'user':'environment';stopCamera({redraw:false});startCamera()};
-$('albumBtn').onclick=()=>$('albumInput').click();$('nativeBtn').onclick=()=>$('nativeCamera').click();$('albumInput').onchange=e=>importFile(e.target);$('nativeCamera').onchange=e=>importFile(e.target);
+$('startCamera').onclick=startCamera;$('stopCamera').onclick=()=>stopCamera();$('captureBtn').onclick=()=>withUpdateBusy(capture);$('switchCamera').onclick=()=>{facing=facing==='environment'?'user':'environment';stopCamera({redraw:false});startCamera()};
+$('albumBtn').onclick=()=>$('albumInput').click();$('nativeBtn').onclick=()=>$('nativeCamera').click();$('albumInput').onchange=e=>withUpdateBusy(()=>importFile(e.target));$('nativeCamera').onchange=e=>withUpdateBusy(()=>importFile(e.target));
 $('saveBtn').onclick=saveFinal;$('newPhotoBtn').onclick=newPhoto;$('exitEdit').onclick=newPhoto;$('copyCode').onclick=copyCode;$('pasteCode').onclick=pasteCode;$('photoSearch').oninput=renderRecords;$('clearSearch').onclick=()=>{$('photoSearch').value='';renderRecords()};
 for(const btn of document.querySelectorAll('.bottom-nav button'))btn.onclick=()=>showTab(btn.dataset.tab);
 $('openTemplatesCamera').onclick=$('openTemplatesForm').onclick=openTemplates;
@@ -284,10 +434,10 @@ $('templateName').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDe
 $('saveTemplate').onclick=saveTemplate;$('templateSelect').onchange=selectedTemplateDetails;
 $('applyTemplate').onclick=applyTemplate;$('updateTemplate').onclick=updateTemplate;$('deleteTemplate').onclick=deleteTemplate;
 $('exportTemplates').onclick=exportTemplates;$('importTemplates').onclick=()=>$('templateImportInput').click();
-$('templateImportInput').onchange=e=>importTemplates(e.target);
+$('templateImportInput').onchange=e=>withUpdateBusy(()=>importTemplates(e.target));
 loadTemplateStorage();renderTemplates();
 $('installBtn').onclick=()=>$('installDialog').showModal();$('closeInstall').onclick=()=>$('installDialog').close();$('closeImage').onclick=()=>$('imageDialog').close();$('imageDialog').addEventListener('close',()=>{if(exportURL){URL.revokeObjectURL(exportURL);exportURL=''}});
 window.addEventListener('pagehide',()=>{commitPhoto();stopCamera({redraw:false})});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){commitPhoto();if(stream||opening)stopCamera()}});
 updateMode();draw();renderRecords();
-if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{});
+initializeUpdater();
