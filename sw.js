@@ -1,6 +1,6 @@
 /* Versioned static shell. User records are held in IndexedDB/localStorage,
    which are deliberately not touched by a service-worker upgrade. */
-const SW_VERSION=6;
+const SW_VERSION=7;
 const ROOT=new URL('./',self.location.href);
 const CACHE_PREFIX='field-board-static:'+self.registration.scope+':';
 const CACHE=CACHE_PREFIX+'v'+SW_VERSION;

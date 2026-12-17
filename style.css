@@ -105,3 +105,21 @@
  .form-fields input:not([type=range]),.form-fields select,.form-fields textarea{scroll-margin-top:calc(var(--app-header-h,66px) + 12px)}
 }
 @media(max-width:345px){.form-board-preview{padding:8px}.form-preview-live{font-size:11px}.form-preview-frame{padding:3px}}
+
+/* v1.07: selectable board structure and explicit editing of saved originals. */
+.format-settings{padding:0 0 15px;border-bottom:1px solid var(--line);margin-bottom:16px}
+.format-settings>label{margin-top:0}
+.format-options{border:0;margin-top:10px;padding-top:0}
+.format-options summary{font-size:14px;margin-bottom:8px;color:var(--green-deep)}
+.format-field-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px}
+.format-field-options label{display:flex;align-items:center;gap:7px;min-height:37px;margin:0;font-weight:600}
+.format-field-options input[type="checkbox"]{width:19px;min-width:19px;min-height:19px;height:19px;padding:0;accent-color:var(--green)}
+.format-options p,.field-hint{font-size:12px;margin-top:5px;color:var(--muted)}
+.paired.single-visible{grid-template-columns:1fr}
+.diameter-row textarea{flex:1;min-width:0;min-height:92px;resize:vertical;line-height:1.4}
+.diameter-row select{align-self:flex-start;min-height:44px}
+.edit-board-shortcut{margin-top:8px;width:100%}
+.edit-banner{gap:8px;flex-wrap:wrap}
+.edit-banner .secondary{margin-left:auto}
+.record-edit{width:calc(100% - 16px);margin:0 8px 8px;min-height:38px;padding:6px 4px;font-size:13px;white-space:normal}
+.template-summary strong{white-space:pre-wrap;overflow-wrap:anywhere}

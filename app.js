@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION=6;
+const APP_VERSION=7;
 // Internal integer release ID stays compatible with v5. The display advances by .01 on every release.
 function releaseLabel(release){return 'v'+(1+Math.floor(release/100))+'.'+String(release%100).padStart(2,'0')}
 const $=id=>document.getElementById(id);
@@ -10,12 +10,33 @@ const formBoardCanvas=$('formBoardCanvas'),formBoardCtx=formBoardCanvas.getConte
 let previewSignature='';
 let loadedImg=null,originalData='',photoId=null,photoCreated=0,stream=null,facing='environment',opening=false,cameraEpoch=0,frame=0,position='TL',rel={x:.025,y:.025},box={x:0,y:0,w:0,h:0},drag=null,toastTimer,saveTimer,recordsEpoch=0,loadingEpoch=0,dbPromise,exportURL='';
 let histories={},cameraDirection='auto',cameraRotation=0,lastFrameLabel='';
+const BOARD_LABELS={f1:'공사명',f2:'공사구간',f3:'일 자',f4:'시설물명',f5:'측점번호',f6:'관종',f7:'관경',f8:'이격거리',f9:'심도'};
+const OPTIONAL_FIELDS=['f2','f4','f6','f7','f8','f9'];
+function normalizeBoardFormat(raw){
+ const layout=raw?.layout==='pipe'?'pipe':'standard';
+ const defaults=layout==='pipe'?['f2','f4','f8']:[];
+ const hidden=Array.isArray(raw?.hidden)?OPTIONAL_FIELDS.filter(id=>raw.hidden.includes(id)):defaults;
+ return {layout,hidden};
+}
+let boardFormat=normalizeBoardFormat();
+function boardFormatName(format){return format.layout==='pipe'?'배전·관로형':'일반형'}
+function shownField(id,format){return !format.hidden.includes(id)}
+function updateBoardFormatUI(){
+ $('boardLayout').value=boardFormat.layout;
+ for(const el of document.querySelectorAll('[data-board-field]'))el.checked=shownField(el.dataset.boardField,boardFormat);
+ for(const el of document.querySelectorAll('[data-field-wrapper]'))el.hidden=!shownField(el.dataset.fieldWrapper,boardFormat);
+ for(const pair of document.querySelectorAll('[data-field-pair]')){
+  const count=Array.from(pair.children).filter(el=>!el.hidden).length;
+  pair.hidden=count===0;pair.classList.toggle('single-visible',count===1);
+ }
+}
+
 const readLocal=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key)||'null')??fallback}catch{return fallback}};
 function putLocal(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true}catch{return false}}
 function toast(message){$('toast').textContent=message;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,3600)}
 function today(){const t=new Date();return [t.getFullYear(),String(t.getMonth()+1).padStart(2,'0'),String(t.getDate()).padStart(2,'0')].join('.')}
 const formValues=()=>Object.fromEntries(fields.map(id=>[id,$(id).value]));
-function currentState(){return {fields:formValues(),position,rel:{...rel},scale:Number($('boardScale').value)}}
+function currentState(){return {fields:formValues(),format:normalizeBoardFormat(boardFormat),position,rel:{...rel},scale:Number($('boardScale').value)}}
 function updateButtons(){for(const b of document.querySelectorAll('[data-pos]'))b.classList.toggle('active',b.dataset.pos===position);$('scaleLabel').textContent=$('boardScale').value+'%';$('pointDisplay').textContent=$('f5').value||'미입력'}
 // Screen orientation controls the JPEG geometry, not just the appearance of the preview.
 function screenDirection(){return matchMedia('(orientation: landscape)').matches?'landscape':'portrait'}
@@ -25,16 +46,17 @@ function cameraGeometry(sw,sh,direction,rotation=0,max=2048){
  if(!sw||!sh)return null;
  const angle=((rotation%360)+360)%360;
  const swap=angle===90||angle===270,ow=swap?sh:sw,oh=swap?sw:sh;
- let cw=ow,ch=oh;
- // Keep the full native frame when it already matches. A camera that stays portrait
- // in landscape mode is center-cropped to a genuine landscape image, not stretched.
- if(direction==='landscape'&&ow<=oh)ch=Math.min(oh,ow*3/4);
- else if(direction==='portrait'&&oh<=ow)cw=Math.min(ow,oh*3/4);
- const limit=Math.min(1,max/Math.max(cw,ch));
- const w=Math.max(1,Math.round(cw*limit)),h=Math.max(1,Math.round(ch*limit));
- return {sw,sh,w,h,angle,scale:Math.max(w/cw,h/ch),cropped:cw<ow||ch<oh};
+ // A fixed 4:3 (or 3:4) crop with uniform scale. Never stretch either axis.
+ const long=Math.max(4,Math.floor(max/4)*4),short=long*3/4;
+ const w=direction==='landscape'?long:short,h=direction==='landscape'?short:long;
+ const scale=Math.max(w/ow,h/oh),cw=w/scale,ch=h/scale;
+ return {sw,sh,w,h,angle,scale,cropped:cw<ow-.01||ch<oh-.01,upscaled:scale>1.001};
 }
-function currentCameraGeometry(){return cameraGeometry(video.videoWidth,video.videoHeight,desiredCameraDirection(),cameraRotation)}
+function currentCameraGeometry(max=2048){return cameraGeometry(video.videoWidth,video.videoHeight,desiredCameraDirection(),cameraRotation,max)}
+function cameraFrameLabel(g){
+ const notes=[g.cropped?'중앙 영역 촬영':'',g.upscaled?'확대 저장':''].filter(Boolean);
+ return (g.w>g.h?'가로':'세로')+' · '+g.w+' × '+g.h+' px'+(notes.length?' ('+notes.join(' · ')+')':'');
+}
 function paintCameraFrame(context,source,g){
  context.save();context.translate(g.w/2,g.h/2);context.rotate(g.angle*Math.PI/180);
  context.scale(g.scale,g.scale);
@@ -51,7 +73,7 @@ function updateOrientationUI(g){
  for(const b of document.querySelectorAll('[data-orientation]')){const active=b.dataset.orientation===cameraDirection;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active))}
  $('rotateCamera').hidden=!stream;
  let label='';
- if(g){label=(g.w>g.h?'가로':'세로')+' · '+g.w+' × '+g.h+' px'+(g.cropped?' (중앙 영역 촬영)':'')}
+ if(g){label=cameraFrameLabel(g)}
  else if(loadedImg){let w=loadedImg.naturalWidth,h=loadedImg.naturalHeight;label=(w>h?'가로':w<h?'세로':'정사각형')+' · '+w+' × '+h+' px'}
  else label='촬영 방향: '+(cameraDirection==='auto'?'자동 ('+(desiredCameraDirection()==='landscape'?'가로':'세로')+')':cameraDirection==='landscape'?'가로':'세로');
  if(label!==lastFrameLabel){$('frameInfo').textContent=label;lastFrameLabel=label}
@@ -65,6 +87,7 @@ function updateMode(){
  $('editStatus').textContent=photoId?'사진함에 기록됨':'';
  updateButtons();
  updateOrientationUI(stream?currentCameraGeometry():null);
+ updateBoardFormatUI();
  renderFormBoardPreview();
 }
 function remember(id){if(!historyFields.includes(id))return;const v=$(id).value.trim();if(!v)return;histories[id]=[v,...(histories[id]||[]).filter(x=>x!==v)].slice(0,30);renderSelect(id);putLocal('fieldBoardHistoryV1',histories)}
@@ -91,7 +114,7 @@ async function startCamera(){
  if(!navigator.mediaDevices?.getUserMedia){toast('실시간 카메라를 지원하지 않는 환경입니다. 기본 카메라로 촬영하세요.');$('nativeCamera').click();return}
  cameraRotation=0;opening=true;const request=++cameraEpoch;$('startCamera').disabled=true;$('cameraStatus').textContent='카메라 권한을 요청하고 있습니다.';
  try{
-  const next=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing},width:{ideal:1920},height:{ideal:1080}},audio:false});
+  const next=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing},width:{ideal:2048},height:{ideal:1536},aspectRatio:{ideal:4/3}},audio:false});
   if(request!==cameraEpoch){next.getTracks().forEach(t=>t.stop());return}
   await commitPhoto();if(request!==cameraEpoch){next.getTracks().forEach(t=>t.stop());return}
   stream=next;video.hidden=false;video.srcObject=next;await video.play();if(request!==cameraEpoch)return;
@@ -104,11 +127,11 @@ async function importFile(input){const file=input.files?.[0];input.value='';if(!
 async function acceptPhoto(data,epoch=++loadingEpoch){const image=await decode(data);if(epoch!==loadingEpoch)return;loadedImg=image;originalData=data;thumb=snapshot(image,340,.7);photoCreated=Date.now();photoId=globalThis.crypto?.randomUUID?.()||('photo-'+photoCreated+'-'+Math.random().toString(36).slice(2));historyFields.forEach(remember);updateMode();draw();await commitPhoto()}
 async function capture(){if(!stream||video.readyState<2){toast('카메라가 준비될 때까지 기다려 주세요.');return}try{const data=cameraSnapshot();stopCamera({redraw:false});await acceptPhoto(data);toast('촬영했습니다. 사진 저장 / 공유를 눌러 보관하세요.')}catch{toast('촬영에 실패했습니다. 다시 시도하세요.')}}
 function newPhoto(){commitPhoto();loadingEpoch++;stopCamera({redraw:false});loadedImg=null;originalData='';thumb='';photoId=null;updateMode();draw();renderRecords()}
-async function restoreRecord(id){let epoch=++loadingEpoch;await commitPhoto();if(epoch!==loadingEpoch)return;stopCamera({redraw:false});try{const rec=(await allRecords()).find(r=>r.id===id);if(!rec||epoch!==loadingEpoch)return;const img=await decode(rec.originalData);if(epoch!==loadingEpoch)return;for(const key of fields)if(rec.fields[key]!==undefined)$(key).value=rec.fields[key];position=rec.position||'TL';rel=rec.rel||{x:.025,y:.025};$('boardScale').value=rec.scale||44;photoId=rec.id;photoCreated=rec.createdAt;originalData=rec.originalData;thumb=rec.thumb;loadedImg=img;persistConfig();updateMode();draw();renderRecords();showTab('camera');window.scrollTo({top:0,behavior:'smooth'})}catch{toast('사진 기록을 불러오지 못했습니다.')}}
+async function restoreRecord(id,tab='camera'){let epoch=++loadingEpoch;await commitPhoto();if(epoch!==loadingEpoch)return;stopCamera({redraw:false});try{const rec=(await allRecords()).find(r=>r.id===id);if(!rec||epoch!==loadingEpoch)return;const img=await decode(rec.originalData);if(epoch!==loadingEpoch)return;for(const key of fields)if(rec.fields[key]!==undefined)$(key).value=rec.fields[key];boardFormat=normalizeBoardFormat(rec.format);position=rec.position||'TL';rel=rec.rel||{x:.025,y:.025};$('boardScale').value=rec.scale||44;photoId=rec.id;photoCreated=rec.createdAt;originalData=rec.originalData;thumb=rec.thumb;loadedImg=img;persistConfig();updateMode();draw();renderRecords();showTab(tab)}catch{toast('사진 기록을 불러오지 못했습니다.')}}
 async function renderRecords(){
  const epoch=++recordsEpoch;let records;try{records=await allRecords()}catch{$('storage-note')?.remove();if(epoch===recordsEpoch)$('emptyRecords').querySelector('strong').textContent='사진함에 접근할 수 없습니다.';return}if(epoch!==recordsEpoch)return;
  $('photoCount').textContent=records.length;const kw=$('photoSearch').value.trim().toLowerCase();const list=records.filter(r=>!kw||Object.values(r.fields).join(' ').toLowerCase().includes(kw));$('recordsGrid').replaceChildren();$('emptyRecords').hidden=list.length>0;$('emptyRecords').querySelector('strong').textContent=records.length?'검색 결과가 없습니다.':'아직 기록된 사진이 없습니다.';
- for(const rec of list){const f=rec.fields;const item=document.createElement('article');item.className='record'+(rec.id===photoId?' selected':'');const btn=document.createElement('button');btn.className='record-open';btn.type='button';btn.onclick=()=>withUpdateBusy(()=>restoreRecord(rec.id));const img=document.createElement('img');img.src=rec.thumb||rec.originalData;img.alt=(f.f5||'측점 미입력')+' 현장 사진';img.loading='lazy';const info=document.createElement('div');info.className='record-text';const point=document.createElement('strong');point.textContent=f.f5||'측점 미입력';const spec=document.createElement('span');spec.textContent=[f.f4,f.f6,f.f7?'D'+f.f7:''].filter(Boolean).join(' · ');const date=document.createElement('span');date.textContent=[f.f3,f.f2].filter(Boolean).join(' · ');info.append(point,spec,date);btn.append(img,info);const del=document.createElement('button');del.className='delete-record';del.textContent='×';del.setAttribute('aria-label',point.textContent+' 사진 삭제');del.onclick=async()=>{if(!confirm('이 사진 기록을 삭제할까요? 별도로 저장한 JPG는 삭제되지 않습니다.'))return;try{await commitPhoto();if(rec.id===photoId){photoId=null;clearTimeout(saveTimer);updateMode()}await removeRecord(rec.id);renderRecords();toast('사진함에서 삭제했습니다.')}catch{toast('삭제하지 못했습니다.')}};item.append(btn,del);$('recordsGrid').append(item)}
+ for(const rec of list){const f=rec.fields;const item=document.createElement('article');item.className='record'+(rec.id===photoId?' selected':'');const btn=document.createElement('button');btn.className='record-open';btn.type='button';btn.onclick=()=>withUpdateBusy(()=>restoreRecord(rec.id));const img=document.createElement('img');img.src=rec.thumb||rec.originalData;img.alt=(f.f5||'측점 미입력')+' 현장 사진';img.loading='lazy';const info=document.createElement('div');info.className='record-text';const point=document.createElement('strong');point.textContent=f.f5||'측점 미입력';const spec=document.createElement('span');const format=normalizeBoardFormat(rec.format);spec.textContent=[shownField('f4',format)?f.f4:'',shownField('f6',format)?f.f6:'',shownField('f7',format)&&f.f7?'D'+f.f7.replace(/\r?\n/g,' / '):''].filter(Boolean).join(' · ');const date=document.createElement('span');date.textContent=[f.f3,f.f2].filter(Boolean).join(' · ');info.append(point,spec,date);btn.append(img,info);const del=document.createElement('button');del.className='delete-record';del.textContent='×';del.setAttribute('aria-label',point.textContent+' 사진 삭제');del.onclick=async()=>{if(!confirm('이 사진 기록을 삭제할까요? 별도로 저장한 JPG는 삭제되지 않습니다.'))return;try{await commitPhoto();if(rec.id===photoId){photoId=null;clearTimeout(saveTimer);updateMode()}await removeRecord(rec.id);renderRecords();toast('사진함에서 삭제했습니다.')}catch{toast('삭제하지 못했습니다.')}};const edit=document.createElement('button');edit.type='button';edit.className='secondary record-edit';edit.textContent='보드판 수정';edit.setAttribute('aria-label',point.textContent+' 보드판 수정');edit.onclick=()=>withUpdateBusy(()=>restoreRecord(rec.id,'form'));item.append(btn,edit,del);$('recordsGrid').append(item)}
 }
 // Both final photo composition and the form preview use exactly the same
 // layout, text fitting, labels and grid lines. Neither canvas changes form data.
@@ -126,36 +149,72 @@ function wrapTitle(context,str,width,font){
  if(sp>3&&sp<str.length-3)split=sp;
  return[str.slice(0,split).trim(),str.slice(split).trim()];
 }
-function boardHeight(width){return width*.095*7.65}
-function renderBoard(context,bx,by,bw,v){
- const row=bw*.095,first=row*1.65,bh=boardHeight(bw);
+// The layout is computed from the visible fields and the number of explicit
+// value lines. These same rows determine height, grid and text in both canvases.
+function valueLines(value){return String(value??'').replace(/\r\n?/g,'\n').split('\n')}
+function boardRows(v,format){
+ const rows=[];
+ const push=(...ids)=>{
+  const visible=ids.filter(id=>shownField(id,format));
+  if(!visible.length)return;
+  const first=visible[0]==='f1';
+  const lines=Math.max(1,...visible.map(id=>valueLines(v[id]).length));
+  rows.push({ids:visible,units:first?Math.max(1.65,1+.8*(lines-1)):1+.8*(lines-1),first});
+ };
+ push('f1');push('f2');push('f3');push('f4');push('f5');
+ if(format.layout==='pipe'){push('f6');push('f8');push('f7','f9')}
+ else {push('f6','f7');push('f8','f9')}
+ return rows;
+}
+function boardHeight(width,v,format=boardFormat){return width*.095*boardRows(v,format).reduce((n,r)=>n+r.units,0)}
+function renderBoard(context,bx,by,bw,v,format=boardFormat){
+ const row=bw*.095,rows=boardRows(v,format),bh=boardHeight(bw,v,format);
+ const pipe=format.layout==='pipe';
+ const c1=bw*(pipe ? .22 : .25),c3=bw*(pipe ? .42 : .62),c4=bw*(pipe ? .55 : .78);
  context.save();
  context.fillStyle='#fff';context.fillRect(bx,by,bw,bh);
- context.strokeStyle='#000';context.lineWidth=Math.max(1,bw*.0034);context.strokeRect(bx,by,bw,bh);
- const c1=bw*.25,c3=bw*.62,c4=bw*.78;context.beginPath();
- for(let n=0;n<6;n++){const y=by+first+row*n;context.moveTo(bx,y);context.lineTo(bx+bw,y)}
+ context.strokeStyle='#000';context.lineWidth=Math.max(1,bw*.0034);
+ context.strokeRect(bx,by,bw,bh);context.beginPath();
  context.moveTo(bx+c1,by);context.lineTo(bx+c1,by+bh);
- for(const c of[c3,c4]){context.moveTo(bx+c,by+first+row*4);context.lineTo(bx+c,by+bh)}
+ let offset=0;
+ for(const r of rows){
+  const height=row*r.units;
+  if(offset>0){context.moveTo(bx,by+offset);context.lineTo(bx+bw,by+offset)}
+  if(r.ids.length===2){for(const c of [c3,c4]){context.moveTo(bx+c,by+offset);context.lineTo(bx+c,by+offset+height)}}
+  offset+=height;
+ }
  context.stroke();
  context.fillStyle='#111';context.textAlign='left';context.textBaseline='middle';
- const font=row*.55,pad=bw*.018,ft=(s,x,y,width)=>fitText(context,s,bx+x+pad,by+y,width-2*pad,font);
- ft('공사명',0,first/2,c1);const lines=wrapTitle(context,v.f1,bw-c1-2*pad,font);
- lines.forEach((line,i)=>ft(line,c1,first*(i+.5)/lines.length,bw-c1));
- [['공사구간',v.f2],['일 자',v.f3],['시설물명',v.f4],['측점번호',v.f5]].forEach(([label,val],i)=>{const y=first+row*(i+.5);ft(label,0,y,c1);ft(val,c1,y,bw-c1)});
- [['관종',v.f6,'관경',v.f7],['이격거리',v.f8,'심도',v.f9]].forEach(([a,b,c,d],i)=>{const y=first+row*(i+4.5);ft(a,0,y,c1);ft(b,c1,y,c3-c1);ft(c,c3,y,c4-c3);ft(d,c4,y,bw-c4)});
+ const font=row*.55,pad=bw*.018;
+ const ft=(s,x,y,width)=>fitText(context,s,bx+x+pad,by+y,width-2*pad,font);
+ const cell=(id,labelX,labelW,valueX,valueW,top,height,isTitle)=>{
+  ft(BOARD_LABELS[id],labelX,top+height/2,labelW);
+  let lines=valueLines(v[id]);
+  if(isTitle&&lines.length===1)lines=wrapTitle(context,lines[0],valueW-2*pad,font);
+  lines.forEach((line,i)=>ft(line,valueX,top+height*(i+.5)/lines.length,valueW));
+ };
+ offset=0;
+ for(const r of rows){
+  const height=row*r.units;
+  if(r.ids.length===2){
+   cell(r.ids[0],0,c1,c1,c3-c1,offset,height,false);
+   cell(r.ids[1],c3,c4-c3,c4,bw-c4,offset,height,false);
+  }else cell(r.ids[0],0,c1,c1,bw-c1,offset,height,r.first);
+  offset+=height;
+ }
  context.restore();
 }
 function renderFormBoardPreview(){
  if(!formBoardCtx)return;
- const v=formValues(),signature=JSON.stringify(v);
+ const v=formValues(),signature=JSON.stringify([v,boardFormat]);
  if(signature===previewSignature&&formBoardCanvas.width>0)return;
  previewSignature=signature;
  const width=800,padding=4;
  formBoardCanvas.width=width+padding*2;
- formBoardCanvas.height=Math.ceil(boardHeight(width))+padding*2;
+ formBoardCanvas.height=Math.ceil(boardHeight(width,v))+padding*2;
  formBoardCtx.clearRect(0,0,formBoardCanvas.width,formBoardCanvas.height);
  renderBoard(formBoardCtx,padding,padding,width,v);
- formBoardCanvas.setAttribute('aria-label','보드판 미리보기. '+[['공사명',v.f1],['공사구간',v.f2],['일자',v.f3],['시설물명',v.f4],['측점번호',v.f5],['관종',v.f6],['관경',v.f7],['이격거리',v.f8],['심도',v.f9]].map(([name,value])=>name+' '+(value||'미입력')).join(' · '));
+ formBoardCanvas.setAttribute('aria-label','보드판 미리보기. '+boardFormatName(boardFormat)+' · '+fields.filter(id=>shownField(id,boardFormat)).map(id=>BOARD_LABELS[id]+' '+(v[id]||'미입력')).join(' · '));
 }
 function initializeFormPreviewSize(){
  const header=document.querySelector('.app-header');
@@ -169,19 +228,21 @@ function initializeFormPreviewSize(){
  if(header&&'ResizeObserver' in window)new ResizeObserver(update).observe(header);
 }
 function draw(){
- const g=stream&&video.readyState>=2?currentCameraGeometry():null;
+ const full=stream&&video.readyState>=2?currentCameraGeometry():null;
+ const g=full?currentCameraGeometry(1280):null;
  const source=g?video:loadedImg;
  if(stream&&!g)return;
  let w=g?g.w:source?(source.naturalWidth||source.width):800,h=g?g.h:source?(source.naturalHeight||source.height):540;
  const limit=Math.min(1,2048/Math.max(w,h));w=Math.max(1,Math.round(w*limit));h=Math.max(1,Math.round(h*limit));
  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
- if(g){paintCameraFrame(ctx,video,g);const label=(g.w>g.h?'가로':'세로')+' · '+g.w+' × '+g.h+' px'+(g.cropped?' (중앙 영역 촬영)':'');if(label!==lastFrameLabel){$('frameInfo').textContent=label;lastFrameLabel=label}}
+ if(g){paintCameraFrame(ctx,video,g);const label=cameraFrameLabel(full);if(label!==lastFrameLabel){$('frameInfo').textContent=label;lastFrameLabel=label}}
  else if(source)ctx.drawImage(source,0,0,w,h);else{ctx.fillStyle='#30483b';ctx.fillRect(0,0,w,h);ctx.strokeStyle='#536b5d';ctx.lineWidth=1;for(let i=0;i<=w;i+=40){ctx.beginPath();ctx.moveTo(i,0);ctx.lineTo(i,h);ctx.stroke()}for(let i=0;i<=h;i+=40){ctx.beginPath();ctx.moveTo(0,i);ctx.lineTo(w,i);ctx.stroke()}}
- const bw=Math.min(w*Number($('boardScale').value)/100,h*.96/(.095*7.65)),bh=boardHeight(bw);
+ const values=formValues();
+ const bw=Math.min(w*Number($('boardScale').value)/100,h*.96/boardHeight(1,values)),bh=boardHeight(bw,values);
  let bx=rel.x*w,by=rel.y*h;
  if(position!=='CUSTOM'){bx=position.endsWith('R')?w-bw-w*.025:w*.025;by=position.startsWith('B')?h-bh-h*.025:h*.025}
  bx=Math.max(0,Math.min(w-bw,bx));by=Math.max(0,Math.min(h-bh,by));box={x:bx,y:by,w:bw,h:bh};rel={x:bx/w,y:by/h};
- renderBoard(ctx,bx,by,bw,formValues());
+ renderBoard(ctx,bx,by,bw,values);
 }
 function coordinates(e){const r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left)*canvas.width/r.width,y:(e.clientY-r.top)*canvas.height/r.height}}
 canvas.addEventListener('pointerdown',e=>{const p=coordinates(e);if(p.x>=box.x&&p.x<=box.x+box.w&&p.y>=box.y&&p.y<=box.y+box.h){drag={x:p.x-box.x,y:p.y-box.y,id:e.pointerId};canvas.setPointerCapture?.(e.pointerId);e.preventDefault()}});
@@ -201,7 +262,7 @@ function saveFinal(){
   else exportFallback(file,name);
  }catch{toast('JPG를 만들지 못했습니다. 다시 시도하세요.')}
 }
-function showTab(tab){document.querySelector('.app').dataset.tab=tab;for(const b of document.querySelectorAll('[data-tab]')){const selected=b.dataset.tab===tab;b.classList.toggle('selected',selected);if(selected)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')}if(tab==='records')renderRecords();if(tab==='form')renderFormBoardPreview();if(tab!=='camera'&&useMobileTabs()&&(stream||opening))stopCamera();window.scrollTo({top:0,behavior:'instant'})}
+function showTab(tab){document.querySelector('.app').dataset.tab=tab;for(const b of document.querySelectorAll('[data-tab]')){const selected=b.dataset.tab===tab;b.classList.toggle('selected',selected);if(selected)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')}if(tab==='records')renderRecords();if(tab==='form')renderFormBoardPreview();if(tab!=='camera'&&useMobileTabs()&&(stream||opening))stopCamera();if(!useMobileTabs()&&tab==='form')$('formPanel').scrollIntoView({block:'start',behavior:'instant'});else window.scrollTo({top:0,behavior:'instant'})}
 // Named templates are board data only. They do not contain photos and use their own
 // localStorage key so existing photo and field-history storage remains unchanged.
 const TEMPLATE_KEY='fieldBoardTemplatesV1',TEMPLATE_FORMAT='field-board-templates';
@@ -213,13 +274,13 @@ function normalizeTemplate(raw){
  const cleanFields={};for(const key of fields){const v=raw.fields[key];if(typeof v!=='string')return null;cleanFields[key]=v}
  const position=['TL','TR','BL','BR','CUSTOM'].includes(raw.position)?raw.position:'TL';
  const clamp=(n,min,max,fallback)=>Number.isFinite(Number(n))?Math.max(min,Math.min(max,Number(n))):fallback;
- return {id:typeof raw.id==='string'&&raw.id?raw.id:templateId(),name:raw.name.trim(),fields:cleanFields,position,rel:{x:clamp(raw.rel?.x,0,1,.025),y:clamp(raw.rel?.y,0,1,.025)},scale:clamp(raw.scale,15,85,44),createdAt:Number.isFinite(raw.createdAt)?raw.createdAt:Date.now(),updatedAt:Number.isFinite(raw.updatedAt)?raw.updatedAt:Date.now()};
+ return {id:typeof raw.id==='string'&&raw.id?raw.id:templateId(),name:raw.name.trim(),fields:cleanFields,format:normalizeBoardFormat(raw.format),position,rel:{x:clamp(raw.rel?.x,0,1,.025),y:clamp(raw.rel?.y,0,1,.025)},scale:clamp(raw.scale,15,85,44),createdAt:Number.isFinite(raw.createdAt)?raw.createdAt:Date.now(),updatedAt:Number.isFinite(raw.updatedAt)?raw.updatedAt:Date.now()};
 }
 function templateForLoad(template,useToday,clearPoint,dateValue){
  const values={...template.fields};
  if(useToday)values.f3=dateValue;
  if(clearPoint)values.f5='';
- return {fields:values,position:template.position,rel:{...template.rel},scale:template.scale};
+ return {fields:values,format:normalizeBoardFormat(template.format),position:template.position,rel:{...template.rel},scale:template.scale};
 }
 function uniqueTemplateName(name,existing){
  const keys=new Set(existing.map(t=>templateNameKey(t.name)));if(!keys.has(templateNameKey(name)))return name;
@@ -244,7 +305,8 @@ function selectedTemplateDetails(){
  $('exportTemplates').disabled=!boardTemplates.length;
  if(!t)return;
  const f=t.fields,posLabel={TL:'좌상단',TR:'우상단',BL:'좌하단',BR:'우하단',CUSTOM:'수동 지정'};
- const data=[['공사명',f.f1],['공사구간',f.f2],['일자',f.f3],['측점번호',f.f5],['시설물명',f.f4],['관종',f.f6],['관경',f.f7],['이격거리',f.f8],['심도',f.f9],['보드판',posLabel[t.position]+' · '+t.scale+'%']];
+ const format=normalizeBoardFormat(t.format);
+ const data=[['형식',boardFormatName(format)],...fields.filter(id=>shownField(id,format)).map(id=>[BOARD_LABELS[id],f[id]]),['보드판',posLabel[t.position]+' · '+t.scale+'%']];
  for(const [label,value] of data){const cell=document.createElement('div'),key=document.createElement('span'),v=document.createElement('strong');key.textContent=label;v.textContent=value||'미입력';cell.append(key,v);$('templateSummary').append(cell)}
 }
 function renderTemplates(preferredId){
@@ -277,7 +339,7 @@ function applyTemplate(){
  if(photoId&&!confirm('현재 편집 중인 사진의 보드판 정보도 이 서식으로 변경됩니다. 적용할까요?'))return;
  const plan=templateForLoad(t,$('templateUseToday').checked,$('templateClearPoint').checked,today());
  for(const key of fields)$(key).value=plan.fields[key];
- position=plan.position;rel={...plan.rel};$('boardScale').value=plan.scale;
+ boardFormat=normalizeBoardFormat(plan.format);position=plan.position;rel={...plan.rel};$('boardScale').value=plan.scale;
  historyFields.forEach(remember);changed();if(stream)draw();
  $('templateDialog').close();
  toast('「'+t.name+'」 서식을 적용했습니다.'+(plan.fields.f5?'':' 측점번호를 입력하세요.'));
@@ -466,9 +528,14 @@ function initializeUpdater(){
  try{const here=new URL(location.href);if(Number(here.searchParams.get('boardUpdate'))===APP_VERSION){here.searchParams.delete('boardUpdate');here.searchParams.delete('boardTs');history.replaceState(null,'',here.href)}}catch{}
  checkRelease(true,false);
 }
-$('f3').value=today();const conf=readLocal('fieldBoardConfigV1',{});for(const id of fields)if(typeof conf.fields?.[id]==='string')$(id).value=conf.fields[id];if(conf.roomCode)$('roomCode').value=conf.roomCode;if(conf.position)position=conf.position;if(conf.rel)rel=conf.rel;if(conf.scale)$('boardScale').value=conf.scale;if(['auto','landscape','portrait'].includes(conf.cameraDirection))cameraDirection=conf.cameraDirection;
+$('f3').value=today();const conf=readLocal('fieldBoardConfigV1',{});for(const id of fields)if(typeof conf.fields?.[id]==='string')$(id).value=conf.fields[id];boardFormat=normalizeBoardFormat(conf.format);if(conf.roomCode)$('roomCode').value=conf.roomCode;if(conf.position)position=conf.position;if(conf.rel)rel=conf.rel;if(conf.scale)$('boardScale').value=conf.scale;if(['auto','landscape','portrait'].includes(conf.cameraDirection))cameraDirection=conf.cameraDirection;
 const savedHist=readLocal('fieldBoardHistoryV1',{});for(const id of historyFields){histories[id]=[...new Set([...(Array.isArray(savedHist[id])?savedHist[id]:[]),...(presets[id]||[])])].slice(0,30);remember(id);renderSelect(id);$('sel-'+id).addEventListener('change',e=>{if(e.target.value){$(id).value=e.target.value;remember(id);changed()}e.target.value=''})}
 for(const id of fields){$(id).addEventListener('input',changed);$(id).addEventListener('change',()=>remember(id))}
+$('boardLayout').addEventListener('change',e=>{boardFormat=normalizeBoardFormat({layout:e.target.value});changed()});
+for(const el of document.querySelectorAll('[data-board-field]'))el.addEventListener('change',()=>{
+ boardFormat=normalizeBoardFormat({layout:boardFormat.layout,hidden:Array.from(document.querySelectorAll('[data-board-field]')).filter(x=>!x.checked).map(x=>x.dataset.boardField)});
+ changed();
+});
 $('roomCode').addEventListener('input',persistConfig);
 for(const b of document.querySelectorAll('[data-pos]'))b.onclick=()=>{position=b.dataset.pos;draw();changed()};
 for(const b of document.querySelectorAll('[data-move]'))b.onclick=()=>{const [x,y]=b.dataset.move.split(',').map(Number);position='CUSTOM';rel={x:Math.max(0,Math.min(1,rel.x+x*.02)),y:Math.max(0,Math.min(1,rel.y+y*.02))};draw();changed()};
@@ -482,7 +549,7 @@ window.addEventListener('orientationchange',onOrientationChange);
 window.addEventListener('resize',onOrientationChange);
 $('startCamera').onclick=startCamera;$('stopCamera').onclick=()=>stopCamera();$('captureBtn').onclick=()=>withUpdateBusy(capture);$('switchCamera').onclick=()=>{facing=facing==='environment'?'user':'environment';stopCamera({redraw:false});startCamera()};
 $('albumBtn').onclick=()=>$('albumInput').click();$('nativeBtn').onclick=()=>$('nativeCamera').click();$('albumInput').onchange=e=>withUpdateBusy(()=>importFile(e.target));$('nativeCamera').onchange=e=>withUpdateBusy(()=>importFile(e.target));
-$('saveBtn').onclick=saveFinal;$('newPhotoBtn').onclick=newPhoto;$('exitEdit').onclick=newPhoto;$('copyCode').onclick=copyCode;$('pasteCode').onclick=pasteCode;$('photoSearch').oninput=renderRecords;$('clearSearch').onclick=()=>{$('photoSearch').value='';renderRecords()};
+$('saveBtn').onclick=saveFinal;$('newPhotoBtn').onclick=newPhoto;$('editBoardBtn').onclick=()=>{if(loadedImg)showTab('form')};$('exitEdit').onclick=()=>withUpdateBusy(async()=>{await commitPhoto();showTab('camera');toast('수정한 보드판을 확인하고 사진을 저장하세요.')});$('copyCode').onclick=copyCode;$('pasteCode').onclick=pasteCode;$('photoSearch').oninput=renderRecords;$('clearSearch').onclick=()=>{$('photoSearch').value='';renderRecords()};
 for(const btn of document.querySelectorAll('.bottom-nav button'))btn.onclick=()=>showTab(btn.dataset.tab);
 $('openTemplatesCamera').onclick=$('openTemplatesForm').onclick=openTemplates;
 $('closeTemplates').onclick=()=>$('templateDialog').close();
