@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#10281f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="현장 보드판">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<link rel="stylesheet" href="./style.css">
+<title>현장 보드판</title>
+</head>
+<body>
+<header class="app-header"><div class="brand"><div class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></div><div><h1>현장 보드판</h1><p>측량 · 시설물 기록</p></div></div><button class="header-btn" id="installBtn" type="button">설치 방법</button></header>
+<main class="app">
+<div class="workspace" id="workspace">
+<section class="panel camera-panel" id="cameraPanel">
+ <div class="panel-head"><div><h2>촬영 및 편집</h2><p id="cameraStatus" role="status">사진을 불러오거나 카메라를 실행하세요.</p></div><span class="live-pill" id="livePill" hidden>● LIVE</span></div>
+ <div class="preview" id="preview">
+  <canvas id="boardCanvas" aria-label="사진 위 보드판 미리보기"></canvas>
+  <video id="cameraVideo" playsinline muted autoplay hidden></video>
+ </div>
+ <p id="previewHelp" class="preview-help">보드판을 손가락으로 끌어 이동할 수 있어요.</p>
+ <div class="point-strip"><div><span>측점번호</span><strong id="pointDisplay">—</strong></div><button id="pointNext" class="small secondary">측점 +1</button></div>
+ <div class="capture-options">
+   <button class="primary" id="startCamera">카메라 실행</button>
+   <button class="secondary" id="albumBtn">앨범 선택</button>
+ </div>
+ <div class="camera-active" id="cameraActions" hidden><button class="secondary" id="stopCamera">닫기</button><button class="shutter" id="captureBtn" aria-label="촬영"><span></span></button><button class="secondary" id="switchCamera">전환</button></div>
+ <div class="save-options" id="saveActions" hidden><button class="primary" id="saveBtn">사진 저장 / 공유</button><button class="secondary" id="newPhotoBtn">새 사진</button></div>
+ <input type="file" id="nativeCamera" accept="image/*" capture="environment" hidden><input type="file" id="albumInput" accept="image/*" hidden>
+ <div class="camera-footer"><button class="text-button" id="nativeBtn">iPhone 기본 카메라로 촬영</button><span id="editStatus" role="status"></span></div>
+ <details class="position-box" open><summary>보드판 위치 및 크기</summary>
+  <div class="position-grid"><button class="position active" data-pos="TL">좌상단</button><button class="position" data-pos="TR">우상단</button><button class="position" data-pos="BL">좌하단</button><button class="position" data-pos="BR">우하단</button></div>
+  <div class="scale-row"><label for="boardScale">크기</label><input id="boardScale" type="range" min="15" max="85" value="44"><output id="scaleLabel">44%</output></div>
+  <div class="position-grid nudges"><button data-move="-1,0" aria-label="왼쪽 이동">←</button><button data-move="0,-1" aria-label="위로 이동">↑</button><button data-move="0,1" aria-label="아래로 이동">↓</button><button data-move="1,0" aria-label="오른쪽 이동">→</button></div>
+ </details>
+</section>
+<section class="panel form-panel" id="formPanel">
+ <div class="panel-head"><div><h2>보드판 정보</h2><p>입력한 정보는 사진에 즉시 반영됩니다.</p></div><span class="local-tag" id="formStatus">자동 저장</span></div>
+ <div id="editBanner" class="edit-banner" hidden><span id="editBannerText"></span><button class="text-button" id="exitEdit">수정 종료</button></div>
+ <div class="form-group"><h3>현장 정보</h3>
+  <label for="f1">공사명</label><div class="input-row"><input id="f1" placeholder="공사명을 입력하세요" autocomplete="off"><select id="sel-f1" aria-label="이전 공사명"><option value="">이전 기록</option></select></div>
+  <label for="f2">공사구간</label><div class="input-row"><input id="f2" placeholder="공사구간을 입력하세요" autocomplete="off"><select id="sel-f2" aria-label="이전 공사구간"><option value="">이전 기록</option></select></div>
+  <label for="f3">일자</label><div class="input-row"><input id="f3" placeholder="YYYY.MM.DD" autocomplete="off" inputmode="numeric"><button class="secondary small" id="todayBtn">오늘</button><select id="sel-f3" aria-label="최근 일자"><option value="">최근</option></select></div>
+ </div>
+ <div class="form-group"><h3>측량 정보</h3>
+  <label for="f4">시설물명</label><div class="input-row"><input id="f4" value="제수변"><select id="sel-f4" aria-label="시설물명 목록"><option value="">목록 선택</option></select></div>
+  <label for="f5">측점번호</label><div class="input-row"><input id="f5" placeholder="측점번호를 입력하세요" autocomplete="off"><button class="secondary small" id="incBtn">+1</button></div>
+  <div class="paired"><div><label for="f6">관종</label><div class="input-row"><input id="f6" value="주철(소프트)"><select id="sel-f6" aria-label="관종 목록"><option value="">목록</option></select></div></div><div><label for="f7">관경</label><div class="input-row"><input id="f7" value="200" inputmode="decimal"><select id="sel-f7" aria-label="관경 목록"><option value="">목록</option></select></div></div></div>
+  <div class="paired"><div><label for="f8">이격거리</label><input id="f8" value="직접측량"></div><div><label for="f9">심도</label><input id="f9" placeholder="예: 1.20m"></div></div>
+ </div>
+ <details class="share-box"><summary>현장 정보 공유</summary><p>공사명과 공사구간만 코드로 공유합니다. 사진은 전송하지 않습니다.</p><label for="roomCode">현장 코드</label><input id="roomCode" placeholder="현장 코드를 입력하세요"><div class="capture-options"><button class="secondary" id="copyCode">공유 코드 복사</button><button class="secondary" id="pasteCode">코드 불러오기</button></div><textarea id="shareText" rows="3" placeholder="복사한 공유 코드가 여기에 표시됩니다." aria-label="공유 코드"></textarea></details>
+</section>
+</div>
+<section class="panel records-panel" id="recordsPanel">
+ <div class="panel-head"><div><h2>사진함 <span id="photoCount" class="count">0</span></h2><p>저장된 합성 전 사진을 선택하면 보드판을 다시 편집할 수 있습니다.</p></div></div>
+ <div class="search-row"><input id="photoSearch" placeholder="측점번호, 시설물, 공사명 검색" aria-label="사진 검색"><button class="secondary small" id="clearSearch">전체</button></div>
+ <div class="empty" id="emptyRecords"><div class="empty-icon">▧</div><strong>아직 기록된 사진이 없습니다.</strong><p>사진을 촬영하거나 앨범에서 불러오세요.</p></div>
+ <div class="records-grid" id="recordsGrid"></div>
+ <p class="storage-note">사진은 현재 기기의 브라우저에 보관됩니다. 사진함을 영구 백업으로 사용하지 말고 필요한 사진을 사진 앱 또는 파일에 따로 저장하세요.</p>
+</section>
+</main>
+<nav class="bottom-nav" aria-label="앱 메뉴"><button data-tab="camera" class="selected" aria-current="page"><span>◉</span>촬영</button><button data-tab="form"><span>▤</span>보드 설정</button><button data-tab="records"><span>▧</span>사진함</button></nav>
+<div id="toast" class="toast" role="status" hidden></div>
+<dialog id="installDialog"><h2>iPhone 홈 화면에 추가</h2><ol><li>이 페이지를 Safari에서 여세요.</li><li>공유 버튼을 누르고 <b>홈 화면에 추가</b>를 선택하세요.</li><li>추가를 누른 후 홈 화면 아이콘으로 실행하세요.</li></ol><p>카메라 권한을 요청하면 허용해 주세요. 사진 저장은 공유 화면에서 사진 저장 또는 파일에 저장을 선택할 수 있습니다.</p><button id="closeInstall" class="primary">확인</button></dialog>
+<dialog id="imageDialog"><h2>완성 사진</h2><img id="exportImage" alt="보드판이 합성된 사진"><p>사진을 길게 눌러 저장하거나 아래 버튼으로 JPG 파일을 받으세요.</p><div class="capture-options"><a class="primary" id="exportDownload" download="board.jpg">JPG 받기</a><button class="secondary" id="closeImage">닫기</button></div></dialog>
+<script src="./app.js"></script>
+</body></html>
