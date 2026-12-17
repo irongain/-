@@ -123,3 +123,30 @@
 .edit-banner .secondary{margin-left:auto}
 .record-edit{width:calc(100% - 16px);margin:0 8px 8px;min-height:38px;padding:6px 4px;font-size:13px;white-space:normal}
 .template-summary strong{white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* v1.09: update status and locally available release history. */
+.patch-dialog{width:min(480px,calc(100% - 24px));max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);padding:0;overflow:hidden;box-sizing:border-box}
+.patch-dialog[open]{display:flex;flex-direction:column}
+.patch-dialog-head{padding:18px 19px 12px;flex:none;border-bottom:1px solid var(--line)}
+.patch-dialog-head h2{margin:0 0 12px;font-size:21px;line-height:1.25;letter-spacing:-.5px}
+.patch-version-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-radius:9px;background:#edf4f0;color:var(--green-deep);font-size:14px;font-weight:650}
+.patch-version-row strong{font-size:17px;font-variant-numeric:tabular-nums}
+.patch-release-status{margin:9px 0 0;font-size:13px;line-height:1.5;overflow-wrap:anywhere;color:var(--muted)}
+.patch-release-status[data-kind="current"],.patch-release-status[data-kind="ready"]{color:var(--green-deep);font-weight:650}
+.patch-release-status[data-kind="error"]{color:#955b20}
+.patch-history-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:15px 19px 8px}
+.patch-history-scroll>h3{margin:0 0 11px;font-size:14px;color:var(--muted);font-weight:700}
+.patch-entry{padding:12px 0;border-bottom:1px solid var(--line)}
+.patch-entry:first-child{padding-top:11px}
+.patch-entry.current{border:1px solid #c1decf;border-radius:10px;background:#f2f8f4;padding:11px 12px;margin:0 0 3px}
+.patch-entry:last-child{border-bottom:none}
+.patch-entry-heading{display:flex;align-items:baseline;gap:10px}
+.patch-entry-heading h3{margin:0;flex:none;font-size:15px;font-weight:800;color:var(--green-deep);font-variant-numeric:tabular-nums}
+.patch-entry-heading strong{font-size:14px;line-height:1.4;color:var(--ink)}
+.patch-entry ul{margin:7px 0 0;padding-left:18px;font-size:13px;line-height:1.6;color:#3d5046;overflow-wrap:anywhere}
+.patch-entry li+li{margin-top:3px}
+.patch-dialog-actions{flex:none;display:flex;flex-wrap:wrap;gap:8px;border-top:1px solid var(--line);padding:12px 19px calc(12px + env(safe-area-inset-bottom,0px));background:#fff}
+.patch-dialog-actions button{flex:1 1 120px;margin:0;min-height:44px;width:auto}
+.patch-dialog-actions #patchApplyBtn{flex:1 1 100%}
+@media(max-width:345px){.patch-dialog-head,.patch-history-scroll,.patch-dialog-actions{padding-left:14px;padding-right:14px}.patch-dialog-actions button{flex-basis:100px}}
+@media(orientation:landscape) and (max-height:500px){.patch-dialog{max-height:calc(100dvh - 12px)}.patch-dialog-head{padding-top:10px;padding-bottom:8px}.patch-dialog-head h2{font-size:18px;margin-bottom:6px}.patch-version-row{padding:5px 10px}.patch-release-status{margin-top:4px}.patch-history-scroll{padding-top:8px}.patch-dialog-actions{padding-top:7px;padding-bottom:7px}.patch-dialog-actions button{min-height:36px;padding:6px 10px}.patch-dialog-actions #patchApplyBtn{flex:1 1 120px}}

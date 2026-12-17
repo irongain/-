@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION=8;
+const APP_VERSION=9;
 // Internal integer release ID stays compatible with v5. The display advances by .01 on every release.
 function releaseLabel(release){return 'v'+(1+Math.floor(release/100))+'.'+String(release%100).padStart(2,'0')}
 const $=id=>document.getElementById(id);
@@ -384,6 +384,70 @@ async function copyCode(){const text=makeShare();$('shareText').value=text;try{a
 async function pasteCode(){let text=$('shareText').value.trim();if(!text){try{text=await navigator.clipboard.readText()}catch{}}if(!text){$('shareText').focus();toast('공유 코드를 입력란에 붙여넣으세요.');return}try{const prefix='BOARD_SHARE:';if(!text.startsWith(prefix))throw Error();const json=new TextDecoder().decode(Uint8Array.from(atob(text.slice(prefix.length)),c=>c.charCodeAt(0)));const data=JSON.parse(json);for(const key of ['f1','f2'])if(typeof data[key]==='string'){$(key).value=data[key];remember(key)}if(typeof data.code==='string')$('roomCode').value=data.code;changed();toast('현장 정보가 적용되었습니다.')}catch{toast('공유 코드의 형식이 올바르지 않습니다.')}}
 // Release metadata is independent of camera, photo, and template storage.
 const UPDATE_ATTEMPT_KEY='fieldBoardUpdateAttemptV1';
+const PATCH_NOTES_SEEN_KEY='fieldBoardPatchNotesSeenV1';
+// Add a new entry here whenever APP_VERSION is incremented. Old releases
+// are intentionally retained, including the early PWA/GitHub revisions.
+const PATCH_NOTES=[
+ {version:9,title:'업데이트 내역',changes:['버전별 패치노트 팝업 추가','새 버전 적용 후 최초 실행 시 변경 내역 1회 표시']},
+ {version:8,title:'보드판 기본 위치 변경',changes:['앱 재실행 및 새 촬영 시 좌측 하단 기본 배치','직접 이동 및 기존 사진·서식의 위치 유지']},
+ {version:7,title:'촬영 규격 및 보드판 편집',changes:['가로 2048×1536 / 세로 1536×2048(4:3) 저장 규격','배전·관로형, 표시 항목 선택, 관경 여러 줄 입력','사진함에서 보드판 재편집']},
+ {version:6,title:'실시간 미리보기',changes:['보드 설정에서 입력 즉시 미리보기 반영','버전 표시를 v1.06 형식으로 변경']},
+ {version:5,title:'자동 업데이트',changes:['홈 화면 앱에서 새 버전 감지 및 적용','촬영·편집 중 갱신 방지 및 캐시 개선']},
+ {version:4,title:'보드판 서식 저장',changes:['현장별 서식 저장·불러오기','서식 백업 및 복원']},
+ {version:3,title:'가로 촬영 지원',changes:['카메라 가로·세로 촬영 및 방향 전환 지원']},
+ {version:2,title:'GitHub Pages 배포',changes:['HTTPS 주소로 Safari 접속 및 홈 화면 설치 지원']},
+ {version:1,title:'현장 보드판 최초 제작',changes:['측량정보 입력, 사진 촬영·합성, 저장·공유 기본 기능']}
+];
+let patchShownThisPage=false;
+function renderPatchNotes(){
+ const history=$('patchHistory');history.replaceChildren();
+ $('patchCurrentVersion').textContent=releaseLabel(APP_VERSION);
+ for(const note of PATCH_NOTES){
+  if(note.version>APP_VERSION)continue;
+  const entry=document.createElement('section');entry.className='patch-entry';
+  if(note.version===APP_VERSION)entry.classList.add('current');
+  const heading=document.createElement('div');heading.className='patch-entry-heading';
+  const label=document.createElement('h3');label.textContent=releaseLabel(note.version);
+  const title=document.createElement('strong');title.textContent=note.title;heading.append(label,title);
+  const list=document.createElement('ul');
+  for(const change of note.changes){const item=document.createElement('li');item.textContent=change;list.append(item)}
+  entry.append(heading,list);history.append(entry);
+ }
+}
+function seenPatchVersion(){
+ const persisted=Number(readLocal(PATCH_NOTES_SEEN_KEY,0))||0;
+ // Fall back to the session if localStorage is unavailable.
+ let session=0;try{session=Number(sessionStorage.getItem(PATCH_NOTES_SEEN_KEY))||0}catch{}
+ return Math.max(persisted,session);
+}
+function showPatchNotes(automatic=false){
+ const dialog=$('patchDialog');
+ if(dialog.open)return true;
+ if(automatic&&(patchShownThisPage||seenPatchVersion()>=APP_VERSION))return false;
+ if(document.querySelector('dialog[open]'))return false;
+ renderPatchNotes();$('patchDialogTitle').textContent=automatic?releaseLabel(APP_VERSION)+' 업데이트 안내':'업데이트';
+ try{dialog.showModal()}catch{return false}
+ $('patchHistoryScroll').scrollTop=0;
+ // Record only a successfully displayed dialog, not merely a version check.
+ patchShownThisPage=true;
+ if(!putLocal(PATCH_NOTES_SEEN_KEY,Math.max(APP_VERSION,seenPatchVersion()))){
+  try{sessionStorage.setItem(PATCH_NOTES_SEEN_KEY,String(Math.max(APP_VERSION,seenPatchVersion())))}catch{}
+ }
+ return true;
+}
+function setReleaseStatus(message,kind='neutral'){
+ const status=$('patchReleaseStatus');status.textContent=message;status.dataset.kind=kind;
+}
+function initializePatchNotes(){
+ const dialog=$('patchDialog');
+ $('closePatchNotes').onclick=()=>dialog.close();
+ $('patchRecheckBtn').onclick=()=>checkRelease(true,true);
+ $('patchApplyBtn').onclick=()=>{dialog.close();applyReadyRelease(true)};
+ dialog.addEventListener('close',()=>scheduleReleaseReload());
+ $('updateBtn').onclick=()=>{if(showPatchNotes(false))checkRelease(true,true)};
+ showPatchNotes(true);
+}
+
 const RELEASE_ROOT=new URL('./',location.href);
 let updateRegistration=null,checkingRelease=false,lastReleaseCheck=0,readyRelease=null,
  updateTimer=null,applyingRelease=false,lastInteraction=0,updateOperations=0,pickerBusyUntil=0;
@@ -407,6 +471,7 @@ async function uncachedFetch(url){
 function updateBanner(){
  $('versionLabel').textContent=releaseLabel(APP_VERSION);$('updateBtn').classList.toggle('ready',!!readyRelease);
  $('updateBanner').hidden=!readyRelease;
+ $('patchApplyBtn').hidden=!readyRelease;
  if(!readyRelease)return;
  $('updateTitle').textContent='새 버전 '+releaseLabel(readyRelease.version)+' 준비됨';
  $('updateMessage').textContent=canApplyRelease(true)?'안전한 시점에 자동으로 적용됩니다.':'촬영·편집을 마친 후 적용됩니다.';
@@ -464,46 +529,48 @@ async function checkRelease(force=false,manual=false){
  if(checkingRelease||document.hidden)return;
  const now=Date.now();if(!force&&now-lastReleaseCheck<15000)return;
  lastReleaseCheck=now;checkingRelease=true;
- if(manual)toast('새 버전을 확인하고 있습니다.');
+ setReleaseStatus('최신 버전을 확인하고 있습니다.');$('patchRecheckBtn').disabled=true;
  try{
   const marker=await uncachedFetch(releaseUrl('version.json',APP_VERSION));
   const data=await marker.json(),latest=data.version;
   if(!Number.isSafeInteger(latest)||latest<1)throw Error('Invalid release metadata');
   if(latest===APP_VERSION){
    readyRelease=null;updateBanner();
-   if(manual)toast('현재 최신 버전 '+releaseLabel(APP_VERSION)+'입니다.');
+   setReleaseStatus('현재 최신 버전 '+releaseLabel(APP_VERSION)+'입니다.','current');
    return;
   }
-  if(latest<APP_VERSION){if(manual)toast('서버의 배포 반영을 기다리고 있습니다.');return}
+  if(latest<APP_VERSION){readyRelease=null;updateBanner();setReleaseStatus('서버의 배포 반영을 기다리고 있습니다.');return}
   if(!readyRelease||readyRelease.version!==latest){
+   readyRelease=null;updateBanner();
    // Validate the new HTML itself. GitHub's version marker may reach the CDN
    // before its index or scripts, so never reload based on a marker alone.
    const target=releaseUrl('index.html',latest);
    const verification=await uncachedFetch(target);
    const html=await verification.text();
    if(!matchesRelease(html,latest)){
-    if(manual)toast('새 버전은 확인됐지만 사이트가 아직 배포 중입니다. 잠시 후 다시 확인해 주세요.');
+    setReleaseStatus('새 버전 '+releaseLabel(latest)+' 배포 중입니다. 잠시 후 다시 확인해 주세요.');
     return;
    }
    const scriptUrl=releaseUrl('app.js',latest);scriptUrl.searchParams.set('v',String(latest));
    const script=(await uncachedFetch(scriptUrl));const js=await script.text();
    if(!js.includes('const APP_VERSION='+latest+';')){
-    if(manual)toast('새 버전의 파일이 반영 중입니다. 잠시 후 확인해 주세요.');
+    setReleaseStatus('새 버전 '+releaseLabel(latest)+' 파일 반영 중입니다. 잠시 후 확인해 주세요.');
     return;
    }
    readyRelease={version:latest,url:target.href};
    updateRegistration?.update().catch(()=>{});
   }
   updateBanner();
-  if(manual)await applyReadyRelease(true);else scheduleReleaseReload();
+  setReleaseStatus('새 버전 '+releaseLabel(readyRelease.version)+'을 적용할 수 있습니다.','ready');
+  scheduleReleaseReload();
  }catch{
   // Offline use remains possible. A failed online check never clears data.
-  if(manual)toast('업데이트 여부를 확인할 수 없습니다. 인터넷 연결이나 GitHub 배포 상태를 확인해 주세요.');
- }finally{checkingRelease=false}
+  setReleaseStatus('업데이트 여부를 확인할 수 없습니다. 인터넷 연결이나 GitHub 배포 상태를 확인해 주세요.','error');
+ }finally{checkingRelease=false;$('patchRecheckBtn').disabled=false}
 }
 function initializeUpdater(){
  $('versionLabel').textContent=releaseLabel(APP_VERSION);
- $('updateBtn').onclick=()=>readyRelease?applyReadyRelease(true):checkRelease(true,true);
+ initializePatchNotes();
  $('applyUpdateBtn').onclick=()=>applyReadyRelease(true);
  // Track active interaction and native file selection in addition to the
  // camera/dialog states, so a background refresh cannot interrupt field work.

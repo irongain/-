@@ -4,17 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#10281f">
-<meta name="board-version" content="8">
+<meta name="board-version" content="9">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="현장 보드판">
-<link rel="manifest" href="./manifest.webmanifest?v=8">
+<link rel="manifest" href="./manifest.webmanifest?v=9">
 <link rel="apple-touch-icon" href="./icon-192.png">
-<link rel="stylesheet" href="./style.css?v=8">
+<link rel="stylesheet" href="./style.css?v=9">
 <title>현장 보드판</title>
 </head>
 <body>
-<header class="app-header"><div class="brand"><div class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></div><div><h1>현장 보드판</h1><p>측량 · 시설물 기록</p></div></div><div class="header-actions"><button class="header-btn update-check" id="updateBtn" type="button"><span>업데이트</span><span class="version-label" id="versionLabel">v1.08</span></button><button class="header-btn" id="installBtn" type="button">설치 방법</button></div></header>
+<header class="app-header"><div class="brand"><div class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></div><div><h1>현장 보드판</h1><p>측량 · 시설물 기록</p></div></div><div class="header-actions"><button class="header-btn update-check" id="updateBtn" type="button" aria-haspopup="dialog" aria-controls="patchDialog"><span>업데이트</span><span class="version-label" id="versionLabel">v1.09</span></button><button class="header-btn" id="installBtn" type="button">설치 방법</button></div></header>
 <main class="app">
 <div class="update-banner" id="updateBanner" role="status" hidden><div><strong id="updateTitle">새 버전 확인됨</strong><p id="updateMessage">촬영과 편집을 마친 후 적용됩니다.</p></div><button type="button" class="primary small" id="applyUpdateBtn">적용</button></div>
 <div class="workspace" id="workspace">
@@ -128,7 +128,23 @@
  <details class="template-backup"><summary>서식 백업 및 복원</summary><p>기기를 바꾸거나 브라우저 데이터를 지우기 전에 서식을 파일로 백업하세요.</p><div class="template-secondary-actions"><button type="button" class="secondary" id="exportTemplates">JSON 백업</button><button type="button" class="secondary" id="importTemplates">백업 불러오기</button></div><input type="file" id="templateImportInput" accept=".json,application/json" hidden></details>
  <p id="templateStatus" class="template-status" role="status" aria-live="polite"></p>
 </dialog>
+<dialog id="patchDialog" class="patch-dialog" aria-labelledby="patchDialogTitle">
+ <header class="patch-dialog-head">
+  <h2 id="patchDialogTitle">업데이트</h2>
+  <div class="patch-version-row"><span>현재 설치된 버전</span><strong id="patchCurrentVersion">v1.09</strong></div>
+  <p id="patchReleaseStatus" class="patch-release-status" role="status">최신 버전을 확인하고 있습니다.</p>
+ </header>
+ <div class="patch-history-scroll" id="patchHistoryScroll" tabindex="0" aria-label="버전별 변경 내역">
+  <h3>버전별 변경 내역</h3>
+  <div id="patchHistory" class="patch-history"></div>
+ </div>
+ <footer class="patch-dialog-actions">
+  <button type="button" class="secondary" id="patchRecheckBtn">업데이트 확인</button>
+  <button type="button" class="primary" id="patchApplyBtn" hidden>업데이트 적용</button>
+  <button type="button" class="primary" id="closePatchNotes" autofocus>확인</button>
+ </footer>
+</dialog>
 <dialog id="installDialog"><h2>iPhone 홈 화면에 추가</h2><ol><li>이 페이지를 Safari에서 여세요.</li><li>공유 버튼을 누르고 <b>홈 화면에 추가</b>를 선택하세요.</li><li>추가를 누른 후 홈 화면 아이콘으로 실행하세요.</li></ol><p>카메라 권한을 요청하면 허용해 주세요. 사진 저장은 공유 화면에서 사진 저장 또는 파일에 저장을 선택할 수 있습니다.</p><button id="closeInstall" class="primary">확인</button></dialog>
 <dialog id="imageDialog"><h2>완성 사진</h2><img id="exportImage" alt="보드판이 합성된 사진"><p>사진을 길게 눌러 저장하거나 아래 버튼으로 JPG 파일을 받으세요.</p><div class="capture-options"><a class="primary" id="exportDownload" download="board.jpg">JPG 받기</a><button class="secondary" id="closeImage">닫기</button></div></dialog>
-<script src="./app.js?v=8"></script>
+<script src="./app.js?v=9"></script>
 </body></html>
